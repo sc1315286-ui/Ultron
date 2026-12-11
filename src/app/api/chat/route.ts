@@ -8,6 +8,49 @@ import { listEvents, createEvent } from "@/lib/calendar";
 export const runtime = "nodejs";
 
 // ===================================
+// CURRENT DATE - INDIA TIMEZONE
+// ===================================
+
+function getIndiaDate() {
+  const now = new Date();
+
+  const dateFormatter = new Intl.DateTimeFormat("hi-IN", {
+    dateStyle: "full",
+    timeZone: "Asia/Kolkata"
+  });
+
+  const isoFormatter = new Intl.DateTimeFormat("en-GB", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "Asia/Kolkata"
+  });
+
+  const parts = isoFormatter.formatToParts(now);
+
+  const getPart = (type: string) =>
+    parts.find(part => part.type === type)?.value || "";
+
+  const isoDate =
+    `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
+
+  const time = new Intl.DateTimeFormat("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata"
+  }).format(now);
+
+  return {
+    date: dateFormatter.format(now),
+    isoDate,
+    time,
+    timezone: "Asia/Kolkata"
+  };
+}
+
+// ===================================
 // LIVE NEWS ENGINE
 // ===================================
 
@@ -60,6 +103,7 @@ async function getLiveNews(query: string, maxResults = 8) {
   return {
     query: search,
     total: Math.min(items.length, limit),
+
     news: items.slice(0, limit).map(item => ({
       title: getTag(item, "title"),
       link: getTag(item, "link"),
@@ -73,13 +117,13 @@ async function getLiveNews(query: string, maxResults = 8) {
 // GROQ TOOL DECLARATIONS
 // ===================================
 
-const tools = [
+const tools: any[] = [
   {
     type: "function",
     function: {
       name: "news_search",
       description:
-        "Search current news using Google News RSS. Use for latest, today's, breaking, India, world, technology and sports news.",
+        "Search current news. Use for latest news, today's news, India news, world news, technology news, AI news and sports news.",
       parameters: {
         type: "object",
         properties: {
@@ -115,7 +159,9 @@ const tools = [
       parameters: {
         type: "object",
         properties: {
-          maxResults: { type: "number" }
+          maxResults: {
+            type: "number"
+          }
         }
       }
     }
@@ -128,7 +174,9 @@ const tools = [
       parameters: {
         type: "object",
         properties: {
-          symbol: { type: "string" }
+          symbol: {
+            type: "string"
+          }
         },
         required: ["symbol"]
       }
@@ -142,7 +190,9 @@ const tools = [
       parameters: {
         type: "object",
         properties: {
-          days: { type: "number" }
+          days: {
+            type: "number"
+          }
         }
       }
     }
@@ -155,10 +205,18 @@ const tools = [
       parameters: {
         type: "object",
         properties: {
-          summary: { type: "string" },
-          start: { type: "string" },
-          end: { type: "string" },
-          description: { type: "string" }
+          summary: {
+            type: "string"
+          },
+          start: {
+            type: "string"
+          },
+          end: {
+            type: "string"
+          },
+          description: {
+            type: "string"
+          }
         },
         required: ["summary", "start", "end"]
       }
@@ -172,7 +230,9 @@ const tools = [
       parameters: {
         type: "object",
         properties: {
-          fact: { type: "string" }
+          fact: {
+            type: "string"
+          }
         },
         required: ["fact"]
       }
@@ -186,6 +246,7 @@ const tools = [
 
 async function runTool(name: string, args: any) {
   switch (name) {
+
     case "news_search":
       return getLiveNews(
         args.query || "India latest news",
@@ -215,10 +276,14 @@ async function runTool(name: string, args: any) {
 
     case "remember_fact":
       await rememberFact(args.fact);
-      return { saved: true };
+      return {
+        saved: true
+      };
 
     default:
-      return { error: "Unknown tool" };
+      return {
+        error: "Unknown tool"
+      };
   }
 }
 
@@ -231,19 +296,28 @@ async function groqRequest(messages: any[], apiKey: string) {
     "https://api.groq.com/openai/v1/chat/completions",
     {
       method: "POST",
+
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`
       },
+
       body: JSON.stringify({
         model: "openai/gpt-oss-20b",
+
         messages,
+
         tools,
+
         tool_choice: "auto",
+
         parallel_tool_calls: false,
+
         temperature: 0.6,
+
         max_completion_tokens: 1500
       }),
+
       signal: AbortSignal.timeout(60000)
     }
   );
@@ -253,20 +327,23 @@ async function groqRequest(messages: any[], apiKey: string) {
   if (!response.ok) {
     console.error("GROQ API ERROR:", data);
 
-    const error = data?.error?.message || "Groq API request failed.";
-
-    throw new Error(error);
+    throw new Error(
+      data?.error?.message || "Groq API request failed."
+    );
   }
 
   return data;
 }
 
 // ===================================
-// CHAT API
+// MAIN CHAT API
 // ===================================
 
 export async function POST(req: NextRequest) {
   try {
+
+    // API KEY
+
     const apiKey = process.env.GROQ_API_KEY;
 
     if (!apiKey) {
@@ -274,9 +351,13 @@ export async function POST(req: NextRequest) {
         {
           error: "GROQ_API_KEY is not configured in Vercel."
         },
-        { status: 503 }
+        {
+          status: 503
+        }
       );
     }
+
+    // REQUEST BODY
 
     const body = await req.json();
 
@@ -286,15 +367,28 @@ export async function POST(req: NextRequest) {
       ? body.history
       : [];
 
-    if (typeof message !== "string" || !message.trim()) {
+    if (
+      typeof message !== "string" ||
+      !message.trim()
+    ) {
       return NextResponse.json(
-        { error: "Message is required." },
-        { status: 400 }
+        {
+          error: "Message is required."
+        },
+        {
+          status: 400
+        }
       );
     }
 
     // ===================================
-    // MEMORY
+    // GET REAL CURRENT DATE
+    // ===================================
+
+    const current = getIndiaDate();
+
+    // ===================================
+    // LONG TERM MEMORY
     // ===================================
 
     const memories = await recallMemory();
@@ -305,7 +399,7 @@ export async function POST(req: NextRequest) {
         .join("\n") || "No saved facts yet.";
 
     // ===================================
-    // SYSTEM INSTRUCTIONS
+    // SYSTEM PROMPT
     // ===================================
 
     const systemPrompt = `
@@ -315,13 +409,33 @@ Your wake phrase is Hey Nexora.
 
 You support Hindi, Hinglish and English.
 
-Always reply naturally and clearly.
+====================================
+CURRENT DATE AND TIME
+====================================
 
-CAPABILITIES:
+Today's date: ${current.date}
+
+ISO Date: ${current.isoDate}
+
+Current time: ${current.time}
+
+Timezone: ${current.timezone}
+
+IMPORTANT DATE RULES:
+
+- When asked today's date, use the date provided above.
+- Never guess the current date.
+- Never use an outdated training-data date.
+- When asked current time, use the time provided above.
+- Understand that the date is based on India Standard Time.
+
+====================================
+YOUR CAPABILITIES
+====================================
 
 1. LIVE NEWS
 
-Use news_search for:
+Use news_search whenever the user asks for:
 - Today's news
 - Latest news
 - Breaking news
@@ -356,15 +470,21 @@ Only create events when clearly requested.
 
 Only save stable facts when the user explicitly asks you to remember them.
 
-LONG-TERM MEMORY:
+====================================
+LONG TERM MEMORY
+====================================
 
 ${memoryText}
 
-IMPORTANT:
-- Never claim an action succeeded unless the tool confirms it.
-- Do not invent information.
-- Answer in the user's language.
-- Keep ordinary answers concise.
+====================================
+RESPONSE RULES
+====================================
+
+- Always respond naturally.
+- Support Hindi, Hinglish and English.
+- Keep normal answers concise.
+- Never invent information.
+- Never claim a tool succeeded unless it returned success.
 - Be helpful and respectful.
 `;
 
@@ -391,7 +511,11 @@ IMPORTANT:
 
     for (const item of safeHistory) {
       messages.push({
-        role: item.role === "assistant" ? "assistant" : "user",
+        role:
+          item.role === "assistant"
+            ? "assistant"
+            : "user",
+
         content: item.content.slice(0, 6000)
       });
     }
@@ -402,33 +526,45 @@ IMPORTANT:
     });
 
     // ===================================
-    // AI + TOOL EXECUTION LOOP
+    // GROQ AI + TOOL LOOP
     // ===================================
 
     let finalReply = "";
 
     for (let i = 0; i < 5; i++) {
-      const result = await groqRequest(messages, apiKey);
+
+      const result = await groqRequest(
+        messages,
+        apiKey
+      );
 
       const assistantMessage =
         result.choices?.[0]?.message;
 
       if (!assistantMessage) {
-        throw new Error("Groq returned an empty response.");
+        throw new Error(
+          "Groq returned an empty response."
+        );
       }
 
       messages.push(assistantMessage);
 
-      const calls = assistantMessage.tool_calls || [];
+      const calls =
+        assistantMessage.tool_calls || [];
 
-      // No more tools: final answer
+      // FINAL AI RESPONSE
+
       if (calls.length === 0) {
-        finalReply = assistantMessage.content || "";
+        finalReply =
+          assistantMessage.content || "";
+
         break;
       }
 
-      // Execute requested tools
+      // EXECUTE TOOLS
+
       for (const call of calls) {
+
         const name = call.function?.name;
 
         let args: any = {};
@@ -444,7 +580,10 @@ IMPORTANT:
         let value: any;
 
         try {
-          value = await runTool(name, args);
+          value = await runTool(
+            name,
+            args
+          );
         } catch (error) {
           value = {
             error:
@@ -456,7 +595,9 @@ IMPORTANT:
 
         messages.push({
           role: "tool",
+
           tool_call_id: call.id,
+
           content: JSON.stringify(value)
         });
       }
@@ -467,28 +608,42 @@ IMPORTANT:
         "I completed the available tool steps, but could not generate a final response. Please try again.";
     }
 
+    // ===================================
+    // SEND RESPONSE
+    // ===================================
+
     return NextResponse.json({
-      reply: finalReply
+      reply: finalReply,
+
+      date: current.date,
+
+      time: current.time,
+
+      timezone: current.timezone
     });
 
   } catch (error) {
-    console.error("ULTRON GROQ ERROR:", error);
 
-    const message =
+    console.error(
+      "ULTRON GROQ ERROR:",
+      error
+    );
+
+    const errorMessage =
       error instanceof Error
         ? error.message
         : "Unexpected server error.";
 
     const isQuota =
-      message.includes("rate_limit") ||
-      message.includes("429") ||
-      message.toLowerCase().includes("quota");
+      errorMessage.includes("429") ||
+      errorMessage.toLowerCase().includes("quota") ||
+      errorMessage.toLowerCase().includes("rate limit");
 
     return NextResponse.json(
       {
         error: isQuota
           ? "Groq usage limit reached. Please try again later."
-          : message
+          : errorMessage
       },
       {
         status: isQuota ? 429 : 500
