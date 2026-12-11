@@ -117,7 +117,9 @@ function getIndiaDate(offsetDays = 0) {
   const m = Number(part("month"));
   const y = Number(part("year"));
 
-  const shifted = new Date(Date.UTC(y, m - 1, d + offsetDays));
+  const shifted = new Date(
+    Date.UTC(y, m - 1, d + offsetDays)
+  );
 
   const date = shifted.toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -221,12 +223,13 @@ async function getLiveNews(
 
     const xml = await response.text();
 
-    const items = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+    const items =
+      xml.match(/<item>[\s\S]*?<\/item>/g) || [];
 
     return items.slice(0, maxResults).map((item) => {
       const extract = (tag: string) => {
         const match = item.match(
-          new RegExp(`<${tag}[^>]*>([\\\\s\\\\S]*?)</${tag}>`)
+          new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`)
         );
 
         return match
@@ -280,12 +283,7 @@ const tools = [
       description: "Get YouTube channel statistics.",
       parameters: {
         type: "object",
-        properties: {
-          channel: {
-            type: "string"
-          }
-        },
-        required: ["channel"]
+        properties: {}
       }
     }
   },
@@ -293,15 +291,15 @@ const tools = [
     type: "function",
     function: {
       name: "youtube_latest_comments",
-      description: "Get recent YouTube comments.",
+      description: "Get recent comments from the configured YouTube channel.",
       parameters: {
         type: "object",
         properties: {
-          videoId: {
-            type: "string"
+          maxResults: {
+            type: "number",
+            description: "Number of recent comments to retrieve."
           }
-        },
-        required: ["videoId"]
+        }
       }
     }
   },
@@ -353,10 +351,15 @@ async function runTool(
         return await getLiveNews(args.query);
 
       case "youtube_channel_stats":
-        return await getChannelSummary(args.channel);
+        return await getChannelSummary();
 
       case "youtube_latest_comments":
-        return await getLatestComments(args.videoId);
+        return await getLatestComments(
+          Math.min(
+            50,
+            Math.max(1, Number(args.maxResults) || 10)
+          )
+        );
 
       case "stock_quote":
         return await getQuote(args.symbol);
@@ -497,11 +500,13 @@ export async function POST(req: NextRequest) {
       /^(hey|hello|hi|wake up|wake up please)?\s*(ultron|ultra|nexora|next ora)[.!?]*$/i;
 
     if (wakeRegex.test(userMessage)) {
+      const now = getIndiaDate();
+
       return NextResponse.json({
         text: "Haan, main sun rahi hoon. Boliye, kya karna hai?",
         spokenText: "हाँ, मैं सुन रही हूँ। बताइए, क्या करना है?",
-        date: getIndiaDate().date,
-        time: getIndiaDate().time,
+        date: now.date,
+        time: now.time,
         timezone: "Asia/Kolkata"
       });
     }
@@ -515,11 +520,13 @@ export async function POST(req: NextRequest) {
         userMessage
       )
     ) {
+      const now = getIndiaDate();
+
       return NextResponse.json({
         text: `Mera naam ${AI_NAME} hai. Main aapki AI assistant hoon.`,
         spokenText: `मेरा नाम ${AI_NAME} है। मैं आपकी एआई असिस्टेंट हूँ।`,
-        date: getIndiaDate().date,
-        time: getIndiaDate().time,
+        date: now.date,
+        time: now.time,
         timezone: "Asia/Kolkata"
       });
     }
@@ -607,7 +614,7 @@ export async function POST(req: NextRequest) {
         for (const toolCall of aiMessage.tool_calls) {
           const name = toolCall.function.name;
 
-          let args = {};
+          let args: any = {};
 
           try {
             args = JSON.parse(
