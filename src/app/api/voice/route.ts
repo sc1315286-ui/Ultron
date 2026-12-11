@@ -5,9 +5,8 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    // API CONFIG
-    const apiKey = process.env.ELEVENLABS_KEY;
-    const voiceId = process.env.VOICE_ID;
+    const apiKey = process.env.ELEVENLABS_KEY?.trim();
+    const voiceId = process.env.VOICE_ID?.trim();
 
     if (!apiKey || !voiceId) {
       return NextResponse.json(
@@ -15,62 +14,47 @@ export async function POST(req: NextRequest) {
           success: false,
           error: "ElevenLabs configuration missing.",
           details: !apiKey
-            ? "ELEVENLABS_KEY is missing in Vercel Environment Variables."
-            : "VOICE_ID is missing in Vercel Environment Variables."
+            ? "ELEVENLABS_KEY is missing."
+            : "VOICE_ID is missing."
         },
         { status: 503 }
       );
     }
 
-    // REQUEST BODY
-    let body;
+    let body: { text?: unknown };
 
     try {
       body = await req.json();
     } catch {
       return NextResponse.json(
-        {
-          success: false,
-          error: "Invalid JSON request."
-        },
+        { success: false, error: "Invalid JSON request." },
         { status: 400 }
       );
     }
 
-    const text = body?.text;
-
-    if (
-      typeof text !== "string" ||
-      !text.trim()
-    ) {
+    if (typeof body.text !== "string" || !body.text.trim()) {
       return NextResponse.json(
-        {
-          success: false,
-          error: "Text is required."
-        },
+        { success: false, error: "Text is required." },
         { status: 400 }
       );
     }
 
-    // ELEVENLABS REQUEST
+    const text = body.text.trim().slice(0, 4000);
+
     const response = await fetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
         voiceId
       )}?output_format=mp3_44100_128`,
       {
         method: "POST",
-
         headers: {
           "xi-api-key": apiKey,
           "Content-Type": "application/json",
-          "Accept": "audio/mpeg"
+          Accept: "audio/mpeg"
         },
-
         body: JSON.stringify({
-          text: text.trim().slice(0, 4000),
-
+          text,
           model_id: "eleven_multilingual_v2",
-
           voice_settings: {
             stability: 0.40,
             similarity_boost: 0.80,
@@ -78,35 +62,43 @@ export async function POST(req: NextRequest) {
             use_speaker_boost: true
           }
         }),
-
         signal: AbortSignal.timeout(45000),
-
         cache: "no-store"
       }
     );
 
-    // ERROR HANDLING
     if (!response.ok) {
-      const errorDetails = await response.text();
+      const rawError = await response.text();
 
-      console.error(
-        "ELEVENLABS ERROR:",
-        response.status,
-        errorDetails
-      );
+      let details = rawError;
+
+      try {
+        const parsed = JSON.parse(rawError);
+        details =
+          parsed?.detail?.message ||
+          parsed?.detail?.status ||
+          parsed?.message ||
+          rawError;
+      } catch {
+        // Keep original error text.
+      }
+
+      console.error("ELEVENLABS API ERROR:", {
+        status: response.status,
+        details
+      });
 
       return NextResponse.json(
         {
           success: false,
           error: "ElevenLabs request failed.",
-          status: response.status,
-          details: errorDetails.slice(0, 1500)
+          upstreamStatus: response.status,
+          details: String(details).slice(0, 1500)
         },
         { status: 502 }
       );
     }
 
-    // AUDIO RESPONSE
     const audio = await response.arrayBuffer();
 
     if (!audio.byteLength) {
@@ -121,22 +113,21 @@ export async function POST(req: NextRequest) {
 
     return new NextResponse(audio, {
       status: 200,
-
       headers: {
         "Content-Type": "audio/mpeg",
         "Content-Length": String(audio.byteLength),
-        "Cache-Control": "no-store, no-cache, must-revalidate",
+        "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff"
       }
     });
 
   } catch (error: unknown) {
-    console.error("ULTRON VOICE ERROR:", error);
-
     const message =
       error instanceof Error
         ? error.message
         : "Unknown server error.";
+
+    console.error("ULTRON VOICE ERROR:", message);
 
     return NextResponse.json(
       {
