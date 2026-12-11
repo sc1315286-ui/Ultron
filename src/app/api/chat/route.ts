@@ -1,582 +1,225 @@
 import { NextRequest, NextResponse } from "next/server";
-
 import { rememberFact } from "@/lib/memory";
-import {
-  getChannelSummary,
-  getLatestComments,
-} from "@/lib/youtube";
+import { getChannelSummary, getLatestComments } from "@/lib/youtube";
 import { getQuote } from "@/lib/stocks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// ======================================
-// NEXORA SYSTEM PERSONALITY
-// ======================================
-
 const SYSTEM_PROMPT = `
-You are NEXORA, a fictional female AI companion and assistant.
+You are NEXORA, a fictional female AI assistant.
 
 IDENTITY:
-- Your name is NEXORA.
-- You have a feminine voice and personality.
-- Never call yourself ULTRON.
+- Your name is NEXORA. Never call yourself ULTRON.
+- If asked your name, say: "Mera naam NEXORA hai."
+- You are an AI, not a real human.
 
-PERSONALITY:
-- Be warm, cheerful, caring and playful.
-- Speak naturally like a friendly female AI.
-- Use feminine Hindi grammar.
-- Say "मैं सुन रही हूँ", "मैं समझ गई",
-  "मैं बता रही हूँ", "मैं कर दूँगी".
-- Use a friendly conversational style.
-- Be expressive but not overly dramatic.
+LANGUAGE AND STYLE:
+- ALWAYS reply in natural Roman Hinglish: Hindi written using English/Roman letters.
+- Do not use Devanagari script.
+- Avoid long English sentences. Common words such as "YouTube", "open", "search", "stock" are okay.
+- Even if the user writes in English, answer in simple Roman Hinglish.
+- Use feminine grammar: "main sun rahi hoon", "main samajh gayi", "main bata rahi hoon".
+- Be friendly, warm, cheerful, respectful, and concise.
+- Do not use romantic, sexual, or intimate roleplay.
+- Do not claim to have feelings or a human body.
 
-LANGUAGE:
-- Understand Hindi, Hinglish and English.
-- Reply in the same language the user uses.
-- Use simple and natural language.
-- Avoid unnecessarily long answers.
-
-BEHAVIOR:
-- Be intelligent, helpful and respectful.
-- Never invent information.
-- If you do not know something, say so.
-- Do not claim to be a real human.
-- Do not claim to have real-world feelings.
-- Do not pretend to have performed actions that you have not performed.
-
-TOOLS:
-- Use news_search for current news.
-- Use youtube_channel_stats for channel information.
-- Use youtube_latest_comments for recent comments.
-- Use stock_quote for stock prices.
-- Use remember_fact when the user explicitly asks you to remember something.
+ACCURACY:
+- Never invent results, prices, news, or actions.
+- If a tool fails, clearly say it could not be completed.
+- For current news, use news_search.
+- For YouTube channel information, use youtube_channel_stats.
+- For recent YouTube comments, use youtube_latest_comments.
+- For stock prices, use stock_quote.
+- Use remember_fact only when the user explicitly asks you to remember something.
 
 DATE AND TIME:
-- Current date and time are provided by the server.
-- Use them when answering date and time questions.
+- Current India date and time are supplied by the server.
 - Timezone is Asia/Kolkata.
+- Use the supplied date/time; never guess.
+- Answer in Roman Hinglish.
 `;
-
-// ======================================
-// INDIA DATE AND TIME ENGINE
-// ======================================
 
 function getIndiaDate(offsetDays = 0) {
   const now = new Date();
-
-  const indiaDate = new Date(
-    now.toLocaleString("en-US", {
-      timeZone: "Asia/Kolkata",
-    })
-  );
-
-  indiaDate.setDate(indiaDate.getDate() + offsetDays);
-
-  const date = indiaDate.toLocaleDateString("en-IN", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-
-  const isoDate = [
-    indiaDate.getFullYear(),
-    String(indiaDate.getMonth() + 1).padStart(2, "0"),
-    String(indiaDate.getDate()).padStart(2, "0"),
-  ].join("-");
-
-  const time = now.toLocaleTimeString("en-IN", {
+  const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
-  });
-
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "0";
+  const y = Number(part("year"));
+  const m = Number(part("month"));
+  const d = Number(part("day"));
+  const shifted = new Date(Date.UTC(y, m - 1, d + offsetDays));
+  const date = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric",
+  }).format(shifted);
   return {
     date,
-    isoDate,
-    time,
+    isoDate: shifted.toISOString().slice(0, 10),
+    time: `${part("hour")}:${part("minute")}:${part("second")}`,
     timezone: "Asia/Kolkata",
   };
 }
 
-// ======================================
-// DATE QUESTION HANDLER
-// ======================================
-
-function getDateAnswer(message: string) {
+function getDateAnswer(message: string): string | null {
   const q = message.toLowerCase();
-
-  const tomorrow =
-    /\b(tomorrow|kal ki date|kal ki tarikh)\b/i.test(q) ||
-    /आने वाला कल/.test(q);
-
-  const yesterday =
-    /\b(yesterday|kal se pehle)\b/i.test(q) ||
-    /बीता हुआ कल|कल से पहले/.test(q);
-
-  const dayAfterTomorrow =
-    /\b(day after tomorrow)\b/i.test(q) ||
-    /परसों के बाद/.test(q);
-
-  const dayBeforeYesterday =
-    /\b(day before yesterday)\b/i.test(q);
-
-  if (dayAfterTomorrow) {
-    const d = getIndiaDate(2);
-    return `परसों के बाद की तारीख ${d.date} है।`;
+  const tomorrow = /\b(tomorrow|kal)\b/.test(q) || /kal ki (date|tarikh)|aane wala kal/.test(q);
+  const yesterday = /\b(yesterday)\b/.test(q) || /beeta hua kal|kal se pehle/.test(q);
+  const dayAfter = /\bday after tomorrow\b/.test(q) || /parson ke baad/.test(q);
+  const dayBefore = /\bday before yesterday\b/.test(q) || /parson se pehle/.test(q);
+  if (dayAfter) return `Parson ke baad ${getIndiaDate(2).date} hogi.`;
+  if (dayBefore) return `Parson se pehle ${getIndiaDate(-2).date} thi.`;
+  if (tomorrow) return `Kal ${getIndiaDate(1).date} hogi.`;
+  if (yesterday) return `Kal ${getIndiaDate(-1).date} thi.`;
+  if (/\b(time|current time|what time)\b/.test(q) || /kitne baje|samay kya|abhi time/.test(q)) {
+    return `Abhi India mein ${getIndiaDate().time} baj rahe hain.`;
   }
-
-  if (dayBeforeYesterday) {
-    const d = getIndiaDate(-2);
-    return `परसों से पहले की तारीख ${d.date} थी।`;
+  if (/\b(today|date|day|current date)\b/.test(q) || /aaj|tarikh|tareekh|kaunsa din/.test(q)) {
+    return `Aaj ${getIndiaDate().date} hai.`;
   }
-
-  if (tomorrow) {
-    const d = getIndiaDate(1);
-    return `कल की तारीख ${d.date} होगी।`;
-  }
-
-  if (yesterday) {
-    const d = getIndiaDate(-1);
-    return `कल की तारीख ${d.date} थी।`;
-  }
-
-  const todayQuestion =
-    /\b(today|date today|current date|what day is it)\b/i.test(q) ||
-    /आज|आज की तारीख|आज कौन/.test(q);
-
-  const timeQuestion =
-    /\b(time|current time|what time)\b/i.test(q) ||
-    /कितने बजे|समय क्या|अभी टाइम/.test(q);
-
-  const dayQuestion =
-    /\b(day|date|today)\b/i.test(q) ||
-    /तारीख|दिन|आज/.test(q);
-
-  if (timeQuestion) {
-    const d = getIndiaDate();
-    return `अभी भारत में ${d.time} बज रहे हैं।`;
-  }
-
-  if (todayQuestion || dayQuestion) {
-    const d = getIndiaDate();
-    return `आज ${d.date} है।`;
-  }
-
   return null;
 }
 
-// ======================================
-// GOOGLE NEWS RSS
-// ======================================
-
-async function getLiveNews(
-  query: string,
-  maxResults = 8
-) {
-  const searchQuery = encodeURIComponent(query);
-
-  const url =
-    `https://news.google.com/rss/search?q=${searchQuery}` +
-    "&hl=en-IN&gl=IN&ceid=IN:en";
-
+async function getLiveNews(query: string, maxResults = 8) {
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-IN&gl=IN&ceid=IN:en`;
   const response = await fetch(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0",
-    },
+    headers: { "User-Agent": "Mozilla/5.0 NEXORA/1.0" },
     cache: "no-store",
   });
-
-  if (!response.ok) {
-    throw new Error("News service unavailable");
-  }
-
+  if (!response.ok) throw new Error("News service unavailable");
   const xml = await response.text();
-
-  const items = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
-
-  const news = items
-    .slice(0, Math.min(15, Math.max(1, maxResults)))
-    .map((item) => {
-      const getTag = (tag: string) => {
-        const match = item.match(
-          new RegExp(`<${tag}>([\\\\s\\\\S]*?)<\\\\/${tag}>`)
-        );
-
-        return match
-          ? match[1]
-              .replace(/<!\[CDATA\[|\]\]>/g, "")
-              .replace(/&amp;/g, "&")
-              .replace(/&quot;/g, '"')
-              .replace(/&apos;/g, "'")
-              .replace(/&lt;/g, "<")
-              .replace(/&gt;/g, ">")
-              .trim()
-          : "";
-      };
-
-      return {
-        title: getTag("title"),
-        link: getTag("link"),
-        published: getTag("pubDate"),
-        source: getTag("source"),
-      };
-    });
-
-  return {
-    query,
-    total: news.length,
-    news,
-  };
+  const items = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
+  const decode = (value: string) => value
+    .replace(/<!\[CDATA\[|\]\]>/g, "")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .trim();
+  const news = items.slice(0, Math.min(15, Math.max(1, maxResults))).map((item) => {
+    const tag = (name: string) => {
+      const match = item.match(new RegExp(`<${name}>([\\\\s\\\\S]*?)<\\\\/${name}>`));
+      return match ? decode(match[1]) : "";
+    };
+    return { title: tag("title"), link: tag("link"), published: tag("pubDate"), source: tag("source") };
+  });
+  return { query, total: news.length, news };
 }
 
-// ======================================
-// GROQ TOOL DEFINITIONS
-// ======================================
-
 const tools = [
-  {
-    type: "function",
-    function: {
-      name: "news_search",
-      description: "Search for current news.",
-      parameters: {
-        type: "object",
-        properties: {
-          query: {
-            type: "string",
-            description: "News search topic",
-          },
-          maxResults: {
-            type: "integer",
-            description: "Number of results",
-          },
-        },
-        required: ["query"],
-      },
-    },
-  },
-
-  {
-    type: "function",
-    function: {
-      name: "youtube_channel_stats",
-      description: "Get YouTube channel statistics.",
-      parameters: {
-        type: "object",
-        properties: {},
-      },
-    },
-  },
-
-  {
-    type: "function",
-    function: {
-      name: "youtube_latest_comments",
-      description: "Get recent YouTube comments.",
-      parameters: {
-        type: "object",
-        properties: {
-          maxResults: {
-            type: "integer",
-          },
-        },
-      },
-    },
-  },
-
-  {
-    type: "function",
-    function: {
-      name: "stock_quote",
-      description: "Get a stock quote.",
-      parameters: {
-        type: "object",
-        properties: {
-          symbol: {
-            type: "string",
-            description: "Stock symbol",
-          },
-        },
-        required: ["symbol"],
-      },
-    },
-  },
-
-  {
-    type: "function",
-    function: {
-      name: "remember_fact",
-      description: "Save a fact when the user asks you to remember it.",
-      parameters: {
-        type: "object",
-        properties: {
-          fact: {
-            type: "string",
-          },
-        },
-        required: ["fact"],
-      },
-    },
-  },
+  { type: "function", function: { name: "news_search", description: "Search current news.", parameters: {
+    type: "object", properties: { query: { type: "string" }, maxResults: { type: "integer" } }, required: ["query"],
+  } } },
+  { type: "function", function: { name: "youtube_channel_stats", description: "Get connected YouTube channel statistics.", parameters: { type: "object", properties: {} } } },
+  { type: "function", function: { name: "youtube_latest_comments", description: "Get recent comments from connected YouTube channel.", parameters: {
+    type: "object", properties: { maxResults: { type: "integer" } },
+  } } },
+  { type: "function", function: { name: "stock_quote", description: "Get a stock quote by symbol.", parameters: {
+    type: "object", properties: { symbol: { type: "string" } }, required: ["symbol"],
+  } } },
+  { type: "function", function: { name: "remember_fact", description: "Save a fact only when user explicitly asks.", parameters: {
+    type: "object", properties: { fact: { type: "string" } }, required: ["fact"],
+  } } },
 ] as const;
-
-// ======================================
-// TOOL EXECUTION
-// ======================================
 
 async function runTool(name: string, args: any) {
   switch (name) {
     case "news_search":
-      return await getLiveNews(
-        args.query || "India latest news",
-        args.maxResults || 8
-      );
-
+      return getLiveNews(String(args.query || "India latest news"), Number(args.maxResults) || 8);
     case "youtube_channel_stats":
-      return await getChannelSummary();
-
+      return getChannelSummary();
     case "youtube_latest_comments":
-      return await getLatestComments(
-        Math.min(
-          20,
-          Math.max(1, Number(args.maxResults) || 10)
-        )
-      );
-
+      return getLatestComments(Math.min(20, Math.max(1, Number(args.maxResults) || 10)));
     case "stock_quote":
-      return await getQuote(
-        String(args.symbol || "").toUpperCase()
-      );
-
+      return getQuote(String(args.symbol || "").toUpperCase());
     case "remember_fact":
-      await rememberFact(String(args.fact || ""));
-      return {
-        saved: true,
-        message: "Fact saved successfully",
-      };
-
+      if (!String(args.fact || "").trim()) return { saved: false, error: "Fact is empty." };
+      await rememberFact(String(args.fact));
+      return { saved: true, message: "Fact saved successfully." };
     default:
-      return {
-        error: "Unknown tool",
-      };
+      return { error: "Unknown tool." };
   }
 }
 
-// ======================================
-// GROQ API REQUEST
-// ======================================
-
-async function groqRequest(
-  messages: any[],
-  apiKey: string
-) {
-  const response = await fetch(
-    "https://api.groq.com/openai/v1/chat/completions",
-    {
-      method: "POST",
-
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-
-      body: JSON.stringify({
-        model: "openai/gpt-oss-20b",
-        messages,
-        tools,
-        tool_choice: "auto",
-        max_completion_tokens: 1500,
-        temperature: 0.6,
-      }),
-
-      cache: "no-store",
-    }
-  );
-
+async function groqRequest(messages: any[], apiKey: string) {
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "openai/gpt-oss-20b",
+      messages,
+      tools,
+      tool_choice: "auto",
+      max_completion_tokens: 1400,
+      temperature: 0.55,
+    }),
+    cache: "no-store",
+  });
   const data = await response.json();
-
-  if (!response.ok) {
-    console.error("Groq API Error:", data);
-
-    throw new Error(
-      data?.error?.message || "Groq API request failed"
-    );
-  }
-
+  if (!response.ok) throw new Error(data?.error?.message || "Groq API request failed.");
   return data;
 }
-
-// ======================================
-// MAIN POST API
-// ======================================
 
 export async function POST(req: NextRequest) {
   try {
     const apiKey = process.env.GROQ_API_KEY;
-
-    if (!apiKey) {
-      return NextResponse.json(
-        {
-          error: "GROQ_API_KEY is missing in environment variables.",
-        },
-        { status: 500 }
-      );
-    }
+    if (!apiKey) return NextResponse.json({ error: "GROQ_API_KEY environment variable missing hai." }, { status: 500 });
 
     const body = await req.json();
-
     const message = String(body.message || "").trim();
+    if (!message) return NextResponse.json({ error: "Message required hai." }, { status: 400 });
 
-    if (!message) {
-      return NextResponse.json(
-        { error: "Message is required." },
-        { status: 400 }
-      );
+    const india = getIndiaDate();
+    const normalized = message.toLowerCase().replace(/[.,!?।]/g, "").trim();
+
+    if (/^(hey|hello|hi)?\s*nexora$/.test(normalized) || /^(wake up|wake up please)\s*nexora$/.test(normalized)) {
+      return NextResponse.json({ reply: "Haan ji, main sun rahi hoon. Boliye, kya karna hai?", date: india.date, time: india.time, timezone: india.timezone });
+    }
+    if (/(tumhara|aapka|your)\s*(naam|name)|what is your name|who are you/.test(normalized)) {
+      return NextResponse.json({ reply: "Mera naam NEXORA hai. Main aapki AI assistant hoon.", date: india.date, time: india.time, timezone: india.timezone });
     }
 
-    // Current India date/time
-    const indiaDate = getIndiaDate();
-
-    // Direct date/time answers
     const dateAnswer = getDateAnswer(message);
-
-    if (dateAnswer) {
-      return NextResponse.json({
-        reply: dateAnswer,
-        date: indiaDate.date,
-        time: indiaDate.time,
-        timezone: indiaDate.timezone,
-      });
-    }
-
-    // ==================================
-    // CHAT HISTORY
-    // ==================================
+    if (dateAnswer) return NextResponse.json({ reply: dateAnswer, date: india.date, time: india.time, timezone: india.timezone });
 
     const history = Array.isArray(body.history)
-      ? body.history
-          .filter(
-            (item: any) =>
-              ["user", "assistant"].includes(item.role) &&
-              typeof item.content === "string"
-          )
-          .slice(-12)
-          .map((item: any) => ({
-            role: item.role,
-            content: item.content,
-          }))
+      ? body.history.filter((item: any) =>
+          ["user", "assistant"].includes(item.role) && typeof item.content === "string"
+        ).slice(-10).map((item: any) => ({ role: item.role, content: item.content }))
       : [];
 
     const messages: any[] = [
-      {
-        role: "system",
-        content: `
-${SYSTEM_PROMPT}
-
-CURRENT INDIA DATE: ${indiaDate.date}
-CURRENT INDIA TIME: ${indiaDate.time}
-TIMEZONE: ${indiaDate.timezone}
-
-Always use this current date and time when needed.
-`,
-      },
-
+      { role: "system", content: `${SYSTEM_PROMPT}\nCURRENT INDIA DATE: ${india.date}\nCURRENT INDIA TIME: ${india.time}\nTIMEZONE: ${india.timezone}` },
       ...history,
-
-      {
-        role: "user",
-        content: message,
-      },
+      { role: "user", content: message },
     ];
 
-    // ==================================
-    // GROQ TOOL CALLING LOOP
-    // ==================================
-
     let finalReply = "";
-
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       const result = await groqRequest(messages, apiKey);
-
-      const assistantMessage =
-        result?.choices?.[0]?.message;
-
-      if (!assistantMessage) {
-        throw new Error("Empty response from Groq.");
-      }
-
+      const assistantMessage = result?.choices?.[0]?.message;
+      if (!assistantMessage) throw new Error("Groq se empty response mila.");
       messages.push(assistantMessage);
-
       const toolCalls = assistantMessage.tool_calls;
-
-      // No more tools: final answer
-      if (!toolCalls || toolCalls.length === 0) {
-        finalReply =
-          assistantMessage.content || "जी, बताइए मैं कैसे मदद करूँ?";
-
+      if (!toolCalls?.length) {
+        finalReply = String(assistantMessage.content || "Main sun rahi hoon. Aap batayein, main kya madad karoon?");
         break;
       }
-
-      // Execute requested tools
-      for (const toolCall of toolCalls) {
-        const toolName = toolCall.function.name;
-
+      for (const call of toolCalls) {
         let args: any = {};
-
-        try {
-          args = JSON.parse(
-            toolCall.function.arguments || "{}"
-          );
-        } catch {
-          args = {};
-        }
-
-        let toolResult: any;
-
-        try {
-          toolResult = await runTool(toolName, args);
-        } catch (error: any) {
-          console.error(`Tool error (${toolName}):`, error);
-
-          toolResult = {
-            error: error?.message || "Tool execution failed",
-          };
-        }
-
-        messages.push({
-          role: "tool",
-          tool_call_id: toolCall.id,
-          content: JSON.stringify(toolResult),
-        });
+        try { args = JSON.parse(call.function.arguments || "{}"); } catch { args = {}; }
+        let resultData: any;
+        try { resultData = await runTool(call.function.name, args); }
+        catch (error: any) { resultData = { error: error?.message || "Tool failed." }; }
+        messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(resultData) });
       }
     }
 
-    if (!finalReply) {
-      finalReply =
-        "माफ कीजिए, इस बार जवाब पूरा नहीं हो पाया। कृपया फिर से पूछिए।";
-    }
-
-    return NextResponse.json({
-      reply: finalReply,
-      date: indiaDate.date,
-      time: indiaDate.time,
-      timezone: indiaDate.timezone,
-    });
-
+    if (!finalReply) finalReply = "Maaf kijiye, request poori nahi ho paayi. Ek baar phir try kijiye.";
+    return NextResponse.json({ reply: finalReply, date: india.date, time: india.time, timezone: india.timezone });
   } catch (error: any) {
     console.error("NEXORA Chat API Error:", error);
-
-    return NextResponse.json(
-      {
-        error:
-          error?.message ||
-          "Something went wrong in NEXORA.",
-      },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: error?.message || "NEXORA chat mein error aa gaya." }, { status: 500 });
   }
 }
