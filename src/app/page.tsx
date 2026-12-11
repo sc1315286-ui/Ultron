@@ -37,7 +37,6 @@ export default function Home() {
   ]);
 
   const [input, setInput] = useState("");
-
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [wake, setWake] = useState(false);
@@ -50,7 +49,6 @@ export default function Home() {
 
   const recognition = useRef<any>(null);
   const wakeRecognition = useRef<any>(null);
-
   const endRef = useRef<HTMLDivElement>(null);
 
   const busyRef = useRef(false);
@@ -60,6 +58,8 @@ export default function Home() {
   const messagesRef = useRef(messages);
 
   const retryCount = useRef(0);
+  const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const manualMode = useRef(false);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -74,10 +74,6 @@ export default function Home() {
   }, [wake]);
 
   useEffect(() => {
-    commandRef.current = commandMode;
-  }, [commandMode]);
-
-  useEffect(() => {
     voiceRef.current = voice;
   }, [voice]);
 
@@ -87,10 +83,7 @@ export default function Home() {
     });
   }, [messages]);
 
-  // =================================
-  // OPEN YOUTUBE
-  // =================================
-
+  // YOUTUBE
   const openYouTube = () => {
     const intent =
       "intent://www.youtube.com/#Intent;scheme=https;package=com.google.android.youtube;S.browser_fallback_url=https%3A%2F%2Fwww.youtube.com%2F;end";
@@ -98,14 +91,14 @@ export default function Home() {
     window.location.href = intent;
   };
 
-  // =================================
-  // VOICE RESPONSE
-  // =================================
-
+  // ELEVENLABS VOICE
   const speak = useCallback(async (text: string) => {
     if (!voiceRef.current) return;
 
     setSpeaking(true);
+    setVoiceError("");
+
+    let audioUrl = "";
 
     try {
       const r = await fetch("/api/voice", {
@@ -117,36 +110,59 @@ export default function Home() {
       });
 
       if (!r.ok) {
-        throw new Error("Voice service unavailable");
+        let details = "";
+
+        try {
+          const data = await r.json();
+          details = data.details || data.error || "Unknown API error";
+        } catch {
+          details = await r.text();
+        }
+
+        throw new Error(
+          `ElevenLabs Error (${r.status}): ${details}`
+        );
       }
 
       const blob = await r.blob();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
 
-      await new Promise<void>((resolve) => {
+      if (!blob.size) {
+        throw new Error("Empty audio received.");
+      }
+
+      audioUrl = URL.createObjectURL(blob);
+
+      const audio = new Audio(audioUrl);
+
+      await new Promise<void>((resolve, reject) => {
         audio.onended = () => resolve();
 
-        audio.onerror = () => resolve();
+        audio.onerror = () => {
+          reject(new Error("Audio playback failed."));
+        };
 
-        audio.play().catch(() => resolve());
+        audio.play().catch(reject);
       });
 
-      URL.revokeObjectURL(url);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Unknown voice error";
 
-    } catch {
-      setVoiceError(
-        "Voice response unavailable. Check your TTS API."
-      );
+      console.error("ULTRON TTS ERROR:", message);
+      setVoiceError(message);
+
     } finally {
+      if (audioUrl) {
+        URL.revokeObjectURL(audioUrl);
+      }
+
       setSpeaking(false);
     }
   }, []);
 
-  // =================================
   // SEND MESSAGE
-  // =================================
-
   const send = useCallback(async (text: string) => {
     const clean = text.trim();
 
@@ -168,6 +184,7 @@ export default function Home() {
       ]);
 
       setCommandMode(false);
+      commandRef.current = false;
       openYouTube();
 
       return;
@@ -177,10 +194,7 @@ export default function Home() {
 
     setMessages(m => [
       ...m,
-      {
-        role: "user",
-        content: clean
-      }
+      { role: "user", content: clean }
     ]);
 
     busyRef.current = true;
@@ -201,9 +215,7 @@ export default function Home() {
       const data = await r.json();
 
       if (!r.ok) {
-        throw new Error(
-          data.error || "Request failed"
-        );
+        throw new Error(data.error || "Chat API failed");
       }
 
       const answer =
@@ -219,10 +231,10 @@ export default function Home() {
 
       await speak(answer);
 
-    } catch (e) {
+    } catch (error) {
       const errorMessage =
-        e instanceof Error
-          ? e.message
+        error instanceof Error
+          ? error.message
           : "Something went wrong.";
 
       setMessages(m => [
@@ -237,13 +249,11 @@ export default function Home() {
       busyRef.current = false;
       setBusy(false);
       setCommandMode(false);
+      commandRef.current = false;
     }
   }, [speak]);
 
-  // =================================
-  // MANUAL PUSH TO TALK
-  // =================================
-
+  // MANUAL MICROPHONE
   const startPush = () => {
     if (busyRef.current) return;
 
@@ -252,13 +262,12 @@ export default function Home() {
       window.webkitSpeechRecognition;
 
     if (!SR) {
-      setVoiceError(
-        "Speech Recognition is not supported. Open ULTRON in Chrome."
-      );
+      setVoiceError("Speech recognition is not supported. Open Chrome.");
       return;
     }
 
     try {
+      manualMode.current = true;
       setVoiceError("");
 
       try {
@@ -270,13 +279,10 @@ export default function Home() {
       rec.lang = language;
       rec.continuous = false;
       rec.interimResults = true;
-      rec.maxAlternatives = 1;
 
       recognition.current = rec;
 
-      rec.onstart = () => {
-        setListening(true);
-      };
+      rec.onstart = () => setListening(true);
 
       rec.onresult = (e: any) => {
         let transcript = "";
@@ -291,12 +297,12 @@ export default function Home() {
 
         setInput(transcript);
 
-        const last =
-          e.results[e.results.length - 1];
+        const last = e.results[e.results.length - 1];
 
         if (last.isFinal && transcript.trim()) {
           rec.stop();
           setInput("");
+          manualMode.current = false;
           send(transcript);
         }
       };
@@ -304,40 +310,30 @@ export default function Home() {
       rec.onerror = (e: any) => {
         setListening(false);
 
-        if (
-          e.error === "aborted" ||
-          e.error === "no-speech"
-        ) {
+        if (e.error === "aborted" || e.error === "no-speech") {
           return;
         }
 
-        const errors: Record<string, string> = {
-          "not-allowed": "Microphone permission denied.",
-          "audio-capture": "Microphone not detected.",
-          network: "Speech recognition network error."
-        };
-
-        setVoiceError(
-          errors[e.error] || `Voice error: ${e.error}`
-        );
+        setVoiceError(`Microphone error: ${e.error}`);
       };
 
       rec.onend = () => {
         setListening(false);
+        manualMode.current = false;
       };
 
       rec.start();
 
     } catch {
+      manualMode.current = false;
       setListening(false);
-
-      setVoiceError(
-        "Could not start microphone. Please try again."
-      );
+      setVoiceError("Could not start microphone.");
     }
   };
 
   const stopPush = () => {
+    manualMode.current = false;
+
     try {
       recognition.current?.stop();
     } catch {}
@@ -345,180 +341,183 @@ export default function Home() {
     setListening(false);
   };
 
-  // =================================
-  // CONTINUOUS WAKE WORD LISTENER
-  // =================================
-
+  // AUTOMATIC WAKE LISTENER
   useEffect(() => {
-    if (!wake || busy || speaking) {
-      return;
-    }
+    if (!wake || busy || speaking) return;
 
     const SR =
       window.SpeechRecognition ||
       window.webkitSpeechRecognition;
 
     if (!SR) {
-      setVoiceError(
-        "Speech Recognition is not supported in this browser."
-      );
-
+      setVoiceError("Speech Recognition is not supported in this browser.");
       setWake(false);
       return;
     }
 
     let active = true;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let rec: any = null;
 
-    const rec = new SR();
-
-    rec.lang = language;
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.maxAlternatives = 1;
-
-    wakeRecognition.current = rec;
-
-    rec.onstart = () => {
-      retryCount.current = 0;
-      setListening(true);
-      setVoiceError("");
+    const clearRestart = () => {
+      if (restartTimer.current) {
+        clearTimeout(restartTimer.current);
+        restartTimer.current = null;
+      }
     };
 
-    rec.onresult = (e: any) => {
-      for (
-        let i = e.resultIndex;
-        i < e.results.length;
-        i++
+    const startListener = () => {
+      if (
+        !active ||
+        !wakeRef.current ||
+        busyRef.current ||
+        document.visibilityState !== "visible"
       ) {
-        if (!e.results[i].isFinal) continue;
+        return;
+      }
 
-        const transcript =
-          e.results[i][0].transcript.trim();
+      try {
+        rec = new SR();
 
-        if (!transcript) continue;
+        rec.lang = language;
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
 
-        // Wake word detection
-        if (!commandRef.current) {
-          const match = transcript.match(
-            /(?:wake\s+up\s+nexora|hey\s+nexora)/i
-          );
+        wakeRecognition.current = rec;
 
-          if (match) {
-            const remaining = transcript
-              .slice(
-                match.index! + match[0].length
-              )
-              .trim();
+        rec.onstart = () => {
+          retryCount.current = 0;
+          setListening(true);
+          setVoiceError("");
+        };
 
-            setCommandMode(true);
-            commandRef.current = true;
+        rec.onresult = (e: any) => {
+          for (
+            let i = e.resultIndex;
+            i < e.results.length;
+            i++
+          ) {
+            if (!e.results[i].isFinal) continue;
 
-            if (remaining) {
-              rec.stop();
-              send(remaining);
-            } else {
-              setMessages(m => [
-                ...m,
-                {
-                  role: "assistant",
-                  content: "I'm listening. Tell me your command."
+            const transcript =
+              e.results[i][0].transcript.trim();
+
+            if (!transcript) continue;
+
+            if (!commandRef.current) {
+              const match = transcript.match(
+                /(?:wake\s+up\s+nexora|hey\s+nexora)/i
+              );
+
+              if (match) {
+                const remaining = transcript
+                  .slice(match.index! + match[0].length)
+                  .trim();
+
+                commandRef.current = true;
+                setCommandMode(true);
+
+                if (remaining) {
+                  rec.stop();
+                  send(remaining);
+                } else {
+                  setMessages(m => [
+                    ...m,
+                    {
+                      role: "assistant",
+                      content: "I'm listening. Tell me your command."
+                    }
+                  ]);
                 }
-              ]);
+              }
+            } else {
+              rec.stop();
+              send(transcript);
             }
           }
-        } else {
-          // Command detection
-          rec.stop();
+        };
 
-          setCommandMode(false);
-          commandRef.current = false;
+        rec.onerror = (e: any) => {
+          if (!active) return;
 
-          send(transcript);
-        }
-      }
-    };
+          setListening(false);
 
-    rec.onerror = (e: any) => {
-      if (!active) return;
-
-      if (
-        e.error === "aborted" ||
-        e.error === "no-speech"
-      ) {
-        return;
-      }
-
-      if (e.error === "network") {
-        setVoiceError(
-          "Speech service network error. Reconnecting..."
-        );
-
-        retryCount.current += 1;
-        return;
-      }
-
-      if (e.error === "not-allowed") {
-        setVoiceError(
-          "Microphone permission denied. Allow microphone in Chrome."
-        );
-
-        setWake(false);
-        return;
-      }
-
-      setVoiceError(
-        `Wake phrase error: ${e.error}`
-      );
-    };
-
-    rec.onend = () => {
-      setListening(false);
-
-      if (!active || !wakeRef.current) {
-        return;
-      }
-
-      const delay = Math.min(
-        1000 * Math.pow(2, retryCount.current),
-        15000
-      );
-
-      retryTimer = setTimeout(() => {
-        if (
-          active &&
-          wakeRef.current &&
-          !busyRef.current
-        ) {
-          try {
-            rec.start();
-          } catch {
-            retryCount.current += 1;
+          if (e.error === "not-allowed") {
+            setVoiceError("Microphone permission denied. Allow microphone in Chrome.");
+            setWake(false);
+            return;
           }
+
+          if (e.error === "network") {
+            setVoiceError("Speech service network error. Retrying...");
+            retryCount.current++;
+          }
+        };
+
+        rec.onend = () => {
+          setListening(false);
+
+          if (!active || !wakeRef.current || busyRef.current) return;
+
+          clearRestart();
+
+          const delay = Math.min(
+            1000 * Math.pow(2, retryCount.current),
+            10000
+          );
+
+          restartTimer.current = setTimeout(() => {
+            startListener();
+          }, delay);
+        };
+
+        rec.start();
+
+      } catch {
+        setListening(false);
+
+        if (active && wakeRef.current) {
+          retryCount.current++;
+
+          restartTimer.current = setTimeout(
+            startListener,
+            Math.min(1000 * retryCount.current, 10000)
+          );
         }
-      }, delay);
+      }
     };
 
-    try {
-      rec.start();
-    } catch {
-      setVoiceError(
-        "Could not start Wake Listener. Check microphone permission."
-      );
-    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        clearRestart();
+        startListener();
+      } else {
+        try {
+          rec?.stop();
+        } catch {}
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    startListener();
 
     return () => {
       active = false;
+      clearRestart();
 
-      if (retryTimer) {
-        clearTimeout(retryTimer);
+      document.removeEventListener(
+        "visibilitychange",
+        onVisibilityChange
+      );
+
+      if (rec) {
+        rec.onend = null;
+
+        try {
+          rec.stop();
+        } catch {}
       }
-
-      rec.onend = null;
-
-      try {
-        rec.stop();
-      } catch {}
 
       if (wakeRecognition.current === rec) {
         wakeRecognition.current = null;
@@ -526,20 +525,15 @@ export default function Home() {
 
       setListening(false);
     };
-
   }, [wake, busy, speaking, language, send]);
 
-  // =================================
   // UI
-  // =================================
-
   return (
     <main className="shell">
 
       <header>
         <div className="brand">
           <div className="brandmark">U</div>
-
           <div>
             <b>ULTRON</b>
             <small>PERSONAL INTELLIGENCE SYSTEM</small>
@@ -554,18 +548,11 @@ export default function Home() {
 
       <section className="hero">
 
-        <div
-          className={`core-wrap ${
-            speaking
-              ? "speaking"
-              : listening
-              ? "listening"
-              : ""
-          }`}
-        >
+        <div className={`core-wrap ${
+          speaking ? "speaking" : listening ? "listening" : ""
+        }`}>
           <div className="orbit o1" />
           <div className="orbit o2" />
-
           <div className="core">
             <div className="core-inner">U</div>
           </div>
@@ -599,28 +586,20 @@ export default function Home() {
 
           <button
             className={`mic ${listening ? "active" : ""}`}
-            onClick={
-              listening && !wake
-                ? stopPush
-                : () => {
-                    if (wake) {
-                      setWake(false);
-
-                      setTimeout(() => {
-                        startPush();
-                      }, 500);
-                    } else {
-                      startPush();
-                    }
-                  }
-            }
+            onClick={() => {
+              if (wake) {
+                setWake(false);
+                setTimeout(startPush, 500);
+              } else if (listening) {
+                stopPush();
+              } else {
+                startPush();
+              }
+            }}
           >
             {listening ? <MicOff /> : <Mic />}
-
             <span>
-              {listening
-                ? "STOP LISTENING"
-                : "PUSH TO TALK"}
+              {listening ? "STOP LISTENING" : "PUSH TO TALK"}
             </span>
           </button>
 
@@ -629,16 +608,13 @@ export default function Home() {
             onClick={() => {
               setVoiceError("");
               retryCount.current = 0;
-              setCommandMode(false);
               commandRef.current = false;
+              setCommandMode(false);
               setWake(v => !v);
             }}
           >
             <Radio size={16} />
-
-            {wake
-              ? "WAKE PHRASE ON"
-              : "WAKE PHRASE OFF"}
+            {wake ? "WAKE PHRASE ON" : "WAKE PHRASE OFF"}
           </button>
 
           <button
@@ -663,20 +639,17 @@ export default function Home() {
               color: "white"
             }}
           >
-            <option value="en-IN">
-              English (India)
-            </option>
-
-            <option value="hi-IN">
-              Hindi (India)
-            </option>
+            <option value="en-IN">English (India)</option>
+            <option value="hi-IN">Hindi (India)</option>
           </select>
         </div>
 
         {voiceError && (
           <p style={{
             color: "#ff7777",
-            marginTop: 12
+            marginTop: 12,
+            maxWidth: 600,
+            overflowWrap: "anywhere"
           }}>
             {voiceError}
           </p>
@@ -696,16 +669,10 @@ export default function Home() {
           <div className="messages">
 
             {messages.map((m, i) => (
-              <div
-                className={`message ${m.role}`}
-                key={i}
-              >
+              <div className={`message ${m.role}`} key={i}>
                 <label>
-                  {m.role === "assistant"
-                    ? "ULTRON"
-                    : "YOU"}
+                  {m.role === "assistant" ? "ULTRON" : "YOU"}
                 </label>
-
                 <p>{m.content}</p>
               </div>
             ))}
@@ -718,7 +685,6 @@ export default function Home() {
             )}
 
             <div ref={endRef} />
-
           </div>
 
           <form
@@ -744,71 +710,51 @@ export default function Home() {
         <aside className="side">
 
           <div className="panel">
-
             <div className="panelhead">
               CONNECTED CAPABILITIES
             </div>
 
             <div className="cap">
               <Youtube />
-
               <div>
                 <b>YouTube Intelligence</b>
-                <small>
-                  Channel stats · comments · ideas
-                </small>
+                <small>Channel stats · comments · ideas</small>
               </div>
-
               <i />
             </div>
 
             <div className="cap">
               <CalendarDays />
-
               <div>
                 <b>Google Calendar</b>
-                <small>
-                  Meetings · scheduling
-                </small>
+                <small>Meetings · scheduling</small>
               </div>
-
               <i />
             </div>
 
             <div className="cap">
               <TrendingUp />
-
               <div>
                 <b>Market Snapshot</b>
-                <small>
-                  Quotes · informational analysis
-                </small>
+                <small>Quotes · informational analysis</small>
               </div>
-
               <i />
             </div>
 
             <div className="cap">
               <Brain />
-
               <div>
                 <b>Long-term Memory</b>
-                <small>
-                  Personal facts · recall
-                </small>
+                <small>Personal facts · recall</small>
               </div>
-
               <i />
             </div>
-
           </div>
 
           <div className="panel privacy">
             <ShieldCheck />
-
             <div>
               <b>Private by design</b>
-
               <small>
                 API keys stay server-side. Memory is stored for this app account only when configured.
               </small>
@@ -816,7 +762,6 @@ export default function Home() {
           </div>
 
         </aside>
-
       </section>
 
       <footer>
