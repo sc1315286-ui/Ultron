@@ -27,21 +27,39 @@ declare global {
   }
 }
 
+// =====================================
 // NEXORA WAKE-UP REPLIES
+// =====================================
+
 const wakeReplies = [
-  "अरे वाह! NEXORA को याद किया आपने? बताइए, क्या करना है?",
-  "जी, मैं सुन रही हूँ। बोलिए, आपका क्या command है?",
-  "ओहो! Wake word मिल गया। बताइए, क्या मदद चाहिए?",
-  "हाँ जी, NEXORA तैयार है। बोलिए!",
-  "अरे, बुलाया आपने? बताइए ना, क्या करना है?",
-  "जी हुज़ूर! आपकी NEXORA online है।"
+  "हाँ जी! ❤️ NEXORA सुन रही है। बताइए!",
+  "जी, बोलिए! क्या मदद करूँ?",
+  "अरे वाह! आप आ गए। बताइए क्या करना है?",
+  "हेलो जी! आपकी NEXORA ऑनलाइन है!",
+  "जी, मैं तैयार हूँ। अपना कमांड बताइए!",
+  "अच्छा जी! बताइए, आज क्या नया करना है?",
+  "ओहो! बुलाया आपने? बताइए, क्या काम है?",
+  "जी हाँ, मैं सुन रही हूँ।"
 ];
 
+// =====================================
+// WAKE PHRASE ALIASES
+// =====================================
+
+const wakePattern =
+  /(?:wake\s*up\s*nexora|wake\s*up\s*next\s*ora|hey\s*nexora|hey\s*next\s*ora|hello\s*nexora|hello\s*next\s*ra|hey\s*next\s*ra)/i;
+
+// =====================================
+// MAIN COMPONENT
+// =====================================
+
 export default function Home() {
+
   const [messages, setMessages] = useState<Msg[]>([
     {
       role: "assistant",
-      content: "NEXORA online. Say Wake up Nexora or Hey Nexora."
+      content:
+        "हेलो जी! ❤️ NEXORA तैयार है। बोलिए, क्या करना है?"
     }
   ]);
 
@@ -53,7 +71,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
 
   const [voice, setVoice] = useState(true);
-  const [language, setLanguage] = useState("en-IN");
+  const [language, setLanguage] = useState("hi-IN");
   const [voiceError, setVoiceError] = useState("");
 
   const recognition = useRef<any>(null);
@@ -64,11 +82,19 @@ export default function Home() {
   const wakeRef = useRef(false);
   const commandRef = useRef(false);
   const voiceRef = useRef(true);
-  const messagesRef = useRef(messages);
+
+  const messagesRef = useRef<Msg[]>(messages);
 
   const retryCount = useRef(0);
-  const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const restartTimer =
+    useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const manualMode = useRef(false);
+
+  // =====================================
+  // SYNC REFS
+  // =====================================
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -86,22 +112,34 @@ export default function Home() {
     voiceRef.current = voice;
   }, [voice]);
 
+  // =====================================
+  // AUTO SCROLL
+  // =====================================
+
   useEffect(() => {
     endRef.current?.scrollIntoView({
       behavior: "smooth"
     });
   }, [messages]);
 
-  // YOUTUBE
+  // =====================================
+  // OPEN YOUTUBE
+  // =====================================
+
   const openYouTube = () => {
+
     const intent =
       "intent://www.youtube.com/#Intent;scheme=https;package=com.google.android.youtube;S.browser_fallback_url=https%3A%2F%2Fwww.youtube.com%2F;end";
 
     window.location.href = intent;
   };
 
+  // =====================================
   // ELEVENLABS VOICE
+  // =====================================
+
   const speak = useCallback(async (text: string) => {
+
     if (!voiceRef.current) return;
 
     setSpeaking(true);
@@ -110,30 +148,41 @@ export default function Home() {
     let audioUrl = "";
 
     try {
-      const r = await fetch("/api/voice", {
+
+      const response = await fetch("/api/voice", {
         method: "POST",
+
         headers: {
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ text })
+
+        body: JSON.stringify({
+          text
+        })
       });
 
-      if (!r.ok) {
+      if (!response.ok) {
+
         let details = "";
 
         try {
-          const data = await r.json();
-          details = data.details || data.error || "Unknown API error";
+          const data = await response.json();
+
+          details =
+            data.details ||
+            data.error ||
+            "Unknown API error";
+
         } catch {
-          details = await r.text();
+          details = await response.text();
         }
 
         throw new Error(
-          `ElevenLabs Error (${r.status}): ${details}`
+          `Voice Error (${response.status}): ${details}`
         );
       }
 
-      const blob = await r.blob();
+      const blob = await response.blob();
 
       if (!blob.size) {
         throw new Error("Empty audio received.");
@@ -144,42 +193,54 @@ export default function Home() {
       const audio = new Audio(audioUrl);
 
       await new Promise<void>((resolve, reject) => {
+
         audio.onended = () => resolve();
 
         audio.onerror = () => {
-          reject(new Error("Audio playback failed."));
+          reject(
+            new Error("Audio playback failed.")
+          );
         };
 
         audio.play().catch(reject);
+
       });
 
     } catch (error) {
+
       const message =
         error instanceof Error
           ? error.message
           : "Unknown voice error";
 
-      console.error("NEXORA TTS ERROR:", message);
+      console.error("NEXORA VOICE ERROR:", message);
+
       setVoiceError(message);
 
     } finally {
+
       if (audioUrl) {
         URL.revokeObjectURL(audioUrl);
       }
 
       setSpeaking(false);
     }
+
   }, []);
 
-  // RANDOM WAKE-UP REPLY
+  // =====================================
+  // RANDOM WAKE REPLY
+  // =====================================
+
   const speakWakeReply = useCallback(() => {
+
     const reply =
       wakeReplies[
         Math.floor(Math.random() * wakeReplies.length)
       ];
 
-    setMessages(m => [
-      ...m,
+    setMessages(previous => [
+      ...previous,
       {
         role: "assistant",
         content: reply
@@ -187,26 +248,39 @@ export default function Home() {
     ]);
 
     void speak(reply);
+
   }, [speak]);
 
+  // =====================================
   // SEND MESSAGE
+  // =====================================
+
   const send = useCallback(async (text: string) => {
+
     const clean = text.trim();
 
     if (!clean || busyRef.current) return;
+
+    // YOUTUBE COMMANDS
 
     const youtubeCommand =
       /(?:open|launch|start|play)\s+youtube|youtube\s+(?:open|chalo|kholo|khol do)|youtube\s+(?:app|application)\s+(?:open|chalao)|(?:youtube|यूट्यूब)\s+(?:खोलो|खोल दो|चलाओ)/i;
 
     if (youtubeCommand.test(clean)) {
+
       setInput("");
 
-      setMessages(m => [
-        ...m,
-        { role: "user", content: clean },
+      setMessages(previous => [
+        ...previous,
+
+        {
+          role: "user",
+          content: clean
+        },
+
         {
           role: "assistant",
-          content: "YouTube खोल रही हूँ। Please wait..."
+          content: "जी, YouTube खोल रही हूँ।"
         }
       ]);
 
@@ -220,37 +294,56 @@ export default function Home() {
 
     setInput("");
 
-    setMessages(m => [
-      ...m,
-      { role: "user", content: clean }
+    const history = [
+      ...messagesRef.current,
+      {
+        role: "user" as const,
+        content: clean
+      }
+    ].slice(-12);
+
+    setMessages(previous => [
+      ...previous,
+      {
+        role: "user",
+        content: clean
+      }
     ]);
 
     busyRef.current = true;
     setBusy(true);
 
     try {
-      const r = await fetch("/api/chat", {
+
+      const response = await fetch("/api/chat", {
+
         method: "POST",
+
         headers: {
           "Content-Type": "application/json"
         },
+
         body: JSON.stringify({
           message: clean,
-          history: messagesRef.current.slice(-12)
+          history
         })
+
       });
 
-      const data = await r.json();
+      const data = await response.json();
 
-      if (!r.ok) {
-        throw new Error(data.error || "Chat API failed");
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Chat API failed"
+        );
       }
 
       const answer =
-        data.reply || "मैं इसका जवाब अभी नहीं दे पा रही हूँ।";
+        data.reply ||
+        "माफ कीजिए, मैं अभी इसका जवाब नहीं दे पा रही हूँ।";
 
-      setMessages(m => [
-        ...m,
+      setMessages(previous => [
+        ...previous,
         {
           role: "assistant",
           content: answer
@@ -260,13 +353,14 @@ export default function Home() {
       await speak(answer);
 
     } catch (error) {
+
       const errorMessage =
         error instanceof Error
           ? error.message
           : "Something went wrong.";
 
-      setMessages(m => [
-        ...m,
+      setMessages(previous => [
+        ...previous,
         {
           role: "assistant",
           content: errorMessage
@@ -274,15 +368,24 @@ export default function Home() {
       ]);
 
     } finally {
+
       busyRef.current = false;
+
       setBusy(false);
+
       setCommandMode(false);
+
       commandRef.current = false;
     }
+
   }, [speak]);
 
+  // =====================================
   // MANUAL MICROPHONE
+  // =====================================
+
   const startPush = () => {
+
     if (busyRef.current) return;
 
     const SR =
@@ -290,14 +393,18 @@ export default function Home() {
       window.webkitSpeechRecognition;
 
     if (!SR) {
+
       setVoiceError(
-        "Speech recognition is not supported. Open Chrome."
+        "Speech Recognition supported नहीं है। Chrome इस्तेमाल करें।"
       );
+
       return;
     }
 
     try {
+
       manualMode.current = true;
+
       setVoiceError("");
 
       try {
@@ -312,59 +419,84 @@ export default function Home() {
 
       recognition.current = rec;
 
-      rec.onstart = () => setListening(true);
+      rec.onstart = () => {
+        setListening(true);
+      };
 
-      rec.onresult = (e: any) => {
+      rec.onresult = (event: any) => {
+
         let transcript = "";
 
         for (
-          let i = e.resultIndex;
-          i < e.results.length;
+          let i = event.resultIndex;
+          i < event.results.length;
           i++
         ) {
-          transcript += e.results[i][0].transcript;
+
+          transcript +=
+            event.results[i][0].transcript;
         }
 
         setInput(transcript);
 
-        const last = e.results[e.results.length - 1];
+        const last =
+          event.results[event.results.length - 1];
 
         if (last.isFinal && transcript.trim()) {
+
           rec.stop();
+
           setInput("");
+
           manualMode.current = false;
+
           send(transcript);
         }
       };
 
-      rec.onerror = (e: any) => {
+      rec.onerror = (event: any) => {
+
         setListening(false);
 
         if (
-          e.error === "aborted" ||
-          e.error === "no-speech"
+          event.error === "aborted" ||
+          event.error === "no-speech"
         ) {
           return;
         }
 
-        setVoiceError(`Microphone error: ${e.error}`);
+        setVoiceError(
+          `Microphone error: ${event.error}`
+        );
       };
 
       rec.onend = () => {
+
         setListening(false);
+
         manualMode.current = false;
       };
 
       rec.start();
 
     } catch {
+
       manualMode.current = false;
+
       setListening(false);
-      setVoiceError("Could not start microphone.");
+
+      setVoiceError(
+        "Could not start microphone."
+      );
     }
   };
 
+  // =====================================
+  // STOP MICROPHONE
+  // =====================================
+
   const stopPush = () => {
+
     manualMode.current = false;
 
     try {
@@ -374,8 +506,12 @@ export default function Home() {
     setListening(false);
   };
 
+  // =====================================
   // AUTOMATIC WAKE LISTENER
+  // =====================================
+
   useEffect(() => {
+
     if (!wake || busy || speaking) return;
 
     const SR =
@@ -383,11 +519,13 @@ export default function Home() {
       window.webkitSpeechRecognition;
 
     if (!SR) {
+
       setVoiceError(
-        "Speech Recognition is not supported in this browser."
+        "Speech Recognition इस browser में supported नहीं है।"
       );
 
       setWake(false);
+
       return;
     }
 
@@ -395,13 +533,17 @@ export default function Home() {
     let rec: any = null;
 
     const clearRestart = () => {
+
       if (restartTimer.current) {
+
         clearTimeout(restartTimer.current);
+
         restartTimer.current = null;
       }
     };
 
     const startListener = () => {
+
       if (
         !active ||
         !wakeRef.current ||
@@ -412,76 +554,120 @@ export default function Home() {
       }
 
       try {
+
         rec = new SR();
 
         rec.lang = language;
         rec.continuous = true;
         rec.interimResults = true;
-        rec.maxAlternatives = 1;
+        rec.maxAlternatives = 3;
 
         wakeRecognition.current = rec;
 
         rec.onstart = () => {
+
           retryCount.current = 0;
+
           setListening(true);
+
           setVoiceError("");
         };
 
-        rec.onresult = (e: any) => {
+        rec.onresult = (event: any) => {
+
           for (
-            let i = e.resultIndex;
-            i < e.results.length;
+            let i = event.resultIndex;
+            i < event.results.length;
             i++
           ) {
-            if (!e.results[i].isFinal) continue;
 
-            const transcript =
-              e.results[i][0].transcript.trim();
+            if (!event.results[i].isFinal) {
+              continue;
+            }
+
+            const alternatives =
+              event.results[i];
+
+            let transcript = "";
+
+            for (
+              let j = 0;
+              j < alternatives.length;
+              j++
+            ) {
+
+              const candidate =
+                alternatives[j].transcript.trim();
+
+              if (candidate) {
+                transcript = candidate;
+                break;
+              }
+            }
 
             if (!transcript) continue;
 
+            // WAITING FOR WAKE WORD
+
             if (!commandRef.current) {
-              const match = transcript.match(
-                /(?:wake\s+up\s+nexora|hey\s+nexora)/i
-              );
+
+              const match =
+                transcript.match(wakePattern);
 
               if (match) {
+
                 const remaining = transcript
-                  .slice(match.index! + match[0].length)
+                  .slice(
+                    match.index! + match[0].length
+                  )
                   .trim();
 
                 commandRef.current = true;
+
                 setCommandMode(true);
 
                 if (remaining) {
+
                   rec.stop();
+
                   send(remaining);
+
                 } else {
+
                   speakWakeReply();
                 }
               }
+
             } else {
+
+              // WAITING FOR COMMAND
+
               rec.stop();
+
               send(transcript);
             }
           }
         };
 
-        rec.onerror = (e: any) => {
+        rec.onerror = (event: any) => {
+
           if (!active) return;
 
           setListening(false);
 
-          if (e.error === "not-allowed") {
+          if (event.error === "not-allowed") {
+
             setVoiceError(
-              "Microphone permission denied. Allow microphone in Chrome."
+              "Microphone permission denied. Chrome में permission allow करें।"
             );
 
             setWake(false);
+
             return;
           }
 
-          if (e.error === "network") {
+          if (event.error === "network") {
+
             setVoiceError(
               "Speech service network error. Retrying..."
             );
@@ -491,6 +677,7 @@ export default function Home() {
         };
 
         rec.onend = () => {
+
           setListening(false);
 
           if (
@@ -504,36 +691,53 @@ export default function Home() {
           clearRestart();
 
           const delay = Math.min(
-            1000 * Math.pow(2, retryCount.current),
+            1000 * Math.pow(
+              2,
+              retryCount.current
+            ),
             10000
           );
 
-          restartTimer.current = setTimeout(() => {
-            startListener();
-          }, delay);
+          restartTimer.current =
+            setTimeout(() => {
+              startListener();
+            }, delay);
         };
 
         rec.start();
 
       } catch {
+
         setListening(false);
 
         if (active && wakeRef.current) {
+
           retryCount.current++;
 
-          restartTimer.current = setTimeout(
-            startListener,
-            Math.min(1000 * retryCount.current, 10000)
-          );
+          restartTimer.current =
+            setTimeout(
+              startListener,
+              Math.min(
+                1000 * retryCount.current,
+                10000
+              )
+            );
         }
       }
     };
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
+
+      if (
+        document.visibilityState === "visible"
+      ) {
+
         clearRestart();
+
         startListener();
+
       } else {
+
         try {
           rec?.stop();
         } catch {}
@@ -548,7 +752,9 @@ export default function Home() {
     startListener();
 
     return () => {
+
       active = false;
+
       clearRestart();
 
       document.removeEventListener(
@@ -557,6 +763,7 @@ export default function Home() {
       );
 
       if (rec) {
+
         rec.onend = null;
 
         try {
@@ -570,6 +777,7 @@ export default function Home() {
 
       setListening(false);
     };
+
   }, [
     wake,
     busy,
@@ -579,40 +787,78 @@ export default function Home() {
     speakWakeReply
   ]);
 
+  // =====================================
   // UI
+  // =====================================
+
   return (
+
     <main className="shell">
 
+      {/* HEADER */}
+
       <header>
+
         <div className="brand">
-          <div className="brandmark">N</div>
+
+          <div className="brandmark">
+            N
+          </div>
 
           <div>
             <b>NEXORA</b>
-            <small>PERSONAL AI ASSISTANT</small>
+
+            <small>
+              PERSONAL AI ASSISTANT
+            </small>
           </div>
+
         </div>
 
         <div className="status">
-          <i /> SYSTEM ONLINE
-          <span>•</span> ENCRYPTED SESSION
+
+          <i />
+
+          SYSTEM ONLINE
+
+          <span>•</span>
+
+          ENCRYPTED SESSION
+
         </div>
+
       </header>
+
+      {/* HERO */}
 
       <section className="hero">
 
-        <div className={`core-wrap ${
-          speaking ? "speaking" : listening ? "listening" : ""
-        }`}>
+        <div
+          className={`core-wrap ${
+            speaking
+              ? "speaking"
+              : listening
+              ? "listening"
+              : ""
+          }`}
+        >
+
           <div className="orbit o1" />
+
           <div className="orbit o2" />
 
           <div className="core">
-            <div className="core-inner">N</div>
+
+            <div className="core-inner">
+              N
+            </div>
+
           </div>
+
         </div>
 
         <div className="eyebrow">
+
           {speaking
             ? "NEXORA IS SPEAKING"
             : listening
@@ -622,8 +868,9 @@ export default function Home() {
             : busy
             ? "PROCESSING REQUEST"
             : wake
-            ? "RECONNECTING..."
+            ? "WAKE MODE ENABLED"
             : "AWAITING INPUT"}
+
         </div>
 
         <h1>
@@ -636,61 +883,98 @@ export default function Home() {
           Female AI Voice · Memory enabled · Tool-connected
         </p>
 
+        {/* CONTROLS */}
+
         <div className="controls">
 
           <button
-            className={`mic ${listening ? "active" : ""}`}
+            className={`mic ${
+              listening ? "active" : ""
+            }`}
             onClick={() => {
+
               if (wake) {
+
                 setWake(false);
+
                 setTimeout(startPush, 500);
+
               } else if (listening) {
+
                 stopPush();
+
               } else {
+
                 startPush();
               }
+
             }}
           >
-            {listening ? <MicOff /> : <Mic />}
+
+            {listening
+              ? <MicOff />
+              : <Mic />}
 
             <span>
               {listening
                 ? "STOP LISTENING"
                 : "PUSH TO TALK"}
             </span>
+
           </button>
 
           <button
-            className={`wake ${wake ? "on" : ""}`}
+            className={`wake ${
+              wake ? "on" : ""
+            }`}
             onClick={() => {
+
               setVoiceError("");
+
               retryCount.current = 0;
+
               commandRef.current = false;
+
               setCommandMode(false);
-              setWake(v => !v);
+
+              setWake(value => !value);
+
             }}
           >
+
             <Radio size={16} />
 
             {wake
               ? "WAKE PHRASE ON"
               : "WAKE PHRASE OFF"}
+
           </button>
 
           <button
             className="iconbtn"
             title="Toggle voice"
-            onClick={() => setVoice(v => !v)}
+            onClick={() => {
+              setVoice(value => !value);
+            }}
           >
-            {voice ? <Volume2 /> : <VolumeX />}
+
+            {voice
+              ? <Volume2 />
+              : <VolumeX />}
+
           </button>
 
         </div>
 
+        {/* LANGUAGE */}
+
         <div style={{ marginTop: 15 }}>
+
           <select
             value={language}
-            onChange={e => setLanguage(e.target.value)}
+            onChange={event => {
+              setLanguage(event.target.value);
+            }}
             disabled={listening || wake}
             style={{
               padding: 10,
@@ -699,155 +983,97 @@ export default function Home() {
               color: "white"
             }}
           >
-            <option value="en-IN">
-              English (India)
-            </option>
 
             <option value="hi-IN">
               Hindi (India)
             </option>
+
+            <option value="en-IN">
+              English (India)
+            </option>
+
           </select>
+
         </div>
 
+        {/* ERROR */}
+
         {voiceError && (
-          <p style={{
-            color: "#ff7777",
-            marginTop: 12,
-            maxWidth: 600,
-            overflowWrap: "anywhere"
-          }}>
+
+          <p
+            style={{
+              color: "#ff7777",
+              marginTop: 12,
+              maxWidth: 600,
+              overflowWrap: "anywhere"
+            }}
+          >
             {voiceError}
           </p>
+
         )}
 
       </section>
 
+      {/* WORKSPACE */}
+
       <section className="workspace">
+
+        {/* CHAT */}
 
         <div className="chat panel">
 
           <div className="panelhead">
-            <span>CONVERSATION</span>
-            <span className="live">● LIVE</span>
+
+            <span>
+              CONVERSATION
+            </span>
+
+            <span className="live">
+              ● LIVE
+            </span>
+
           </div>
 
           <div className="messages">
 
-            {messages.map((m, i) => (
+            {messages.map((message, index) => (
+
               <div
-                className={`message ${m.role}`}
-                key={i}
+                className={`message ${message.role}`}
+                key={index}
               >
+
                 <label>
-                  {m.role === "assistant"
+                  {message.role === "assistant"
                     ? "NEXORA"
                     : "YOU"}
                 </label>
 
-                <p>{m.content}</p>
+                <p>
+                  {message.content}
+                </p>
+
               </div>
+
             ))}
 
             {busy && (
+
               <div className="typing">
+
                 NEXORA IS THINKING
+
                 <span>···</span>
+
               </div>
+
             )}
 
             <div ref={endRef} />
-          </div>
-
-          <form
-            className="composer"
-            onSubmit={e => {
-              e.preventDefault();
-              send(input);
-            }}
-          >
-            <input
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              placeholder="Ask Nexora anything..."
-            />
-
-            <button disabled={!input.trim() || busy}>
-              <Send size={18} />
-            </button>
-          </form>
-
-        </div>
-
-        <aside className="side">
-
-          <div className="panel">
-
-            <div className="panelhead">
-              CONNECTED CAPABILITIES
-            </div>
-
-            <div className="cap">
-              <Youtube />
-
-              <div>
-                <b>YouTube Intelligence</b>
-                <small>
-                  Channel stats · comments · ideas
-                </small>
-              </div>
-
-              <i />
-            </div>
-
-            <div className="cap">
-              <TrendingUp />
-
-              <div>
-                <b>Market Snapshot</b>
-                <small>
-                  Quotes · informational analysis
-                </small>
-              </div>
-
-              <i />
-            </div>
-
-            <div className="cap">
-              <Brain />
-
-              <div>
-                <b>Long-term Memory</b>
-                <small>
-                  Personal facts · recall
-                </small>
-              </div>
-
-              <i />
-            </div>
 
           </div>
 
-          <div className="panel privacy">
-            <ShieldCheck />
+          {/* MESSAGE INPUT */}
 
-            <div>
-              <b>Private by design</b>
-
-              <small>
-                API keys stay server-side. Memory is stored
-                for this app account only when configured.
-              </small>
-            </div>
-          </div>
-
-        </aside>
-      </section>
-
-      <footer>
-        NEXORA CORE v1.0
-        <span>BUILT FOR PERSONAL USE</span>
-      </footer>
-
-    </main>
-  );
-}
+ 
