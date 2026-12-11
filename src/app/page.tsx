@@ -1,9 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+
 import {
-  Mic, MicOff, Send, Volume2, VolumeX, Brain,
-  Youtube, CalendarDays, TrendingUp, ShieldCheck, Radio
+  Mic,
+  MicOff,
+  Send,
+  Volume2,
+  VolumeX,
+  Brain,
+  Youtube,
+  CalendarDays,
+  TrendingUp,
+  ShieldCheck,
+  Radio
 } from "lucide-react";
 
 type Msg = {
@@ -27,21 +37,29 @@ export default function Home() {
   ]);
 
   const [input, setInput] = useState("");
+
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [wake, setWake] = useState(false);
   const [commandMode, setCommandMode] = useState(false);
   const [busy, setBusy] = useState(false);
+
   const [voice, setVoice] = useState(true);
   const [language, setLanguage] = useState("en-IN");
   const [voiceError, setVoiceError] = useState("");
 
   const recognition = useRef<any>(null);
   const wakeRecognition = useRef<any>(null);
-  const endRef = useRef<HTMLDivElement>(null);
-  const busyRef = useRef(false);
 
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const busyRef = useRef(false);
+  const wakeRef = useRef(false);
+  const commandRef = useRef(false);
+  const voiceRef = useRef(true);
   const messagesRef = useRef(messages);
+
+  const retryCount = useRef(0);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -52,14 +70,26 @@ export default function Home() {
   }, [busy]);
 
   useEffect(() => {
+    wakeRef.current = wake;
+  }, [wake]);
+
+  useEffect(() => {
+    commandRef.current = commandMode;
+  }, [commandMode]);
+
+  useEffect(() => {
+    voiceRef.current = voice;
+  }, [voice]);
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({
       behavior: "smooth"
     });
   }, [messages]);
 
-  // =====================================
+  // =================================
   // OPEN YOUTUBE
-  // =====================================
+  // =================================
 
   const openYouTube = () => {
     const intent =
@@ -68,12 +98,12 @@ export default function Home() {
     window.location.href = intent;
   };
 
-  // =====================================
+  // =================================
   // VOICE RESPONSE
-  // =====================================
+  // =================================
 
   const speak = useCallback(async (text: string) => {
-    if (!voice) return;
+    if (!voiceRef.current) return;
 
     setSpeaking(true);
 
@@ -94,27 +124,28 @@ export default function Home() {
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
 
-      audio.onended = () => {
-        setSpeaking(false);
-        URL.revokeObjectURL(url);
-      };
+      await new Promise<void>((resolve) => {
+        audio.onended = () => resolve();
 
-      audio.onerror = () => {
-        setSpeaking(false);
-        URL.revokeObjectURL(url);
-      };
+        audio.onerror = () => resolve();
 
-      await audio.play();
+        audio.play().catch(() => resolve());
+      });
+
+      URL.revokeObjectURL(url);
 
     } catch {
+      setVoiceError(
+        "Voice response unavailable. Check your TTS API."
+      );
+    } finally {
       setSpeaking(false);
-      setVoiceError("Voice response unavailable. Check your TTS API.");
     }
-  }, [voice]);
+  }, []);
 
-  // =====================================
+  // =================================
   // SEND MESSAGE
-  // =====================================
+  // =================================
 
   const send = useCallback(async (text: string) => {
     const clean = text.trim();
@@ -136,8 +167,9 @@ export default function Home() {
         }
       ]);
 
-      openYouTube();
       setCommandMode(false);
+      openYouTube();
+
       return;
     }
 
@@ -145,7 +177,10 @@ export default function Home() {
 
     setMessages(m => [
       ...m,
-      { role: "user", content: clean }
+      {
+        role: "user",
+        content: clean
+      }
     ]);
 
     busyRef.current = true;
@@ -166,7 +201,9 @@ export default function Home() {
       const data = await r.json();
 
       if (!r.ok) {
-        throw new Error(data.error || "Request failed");
+        throw new Error(
+          data.error || "Request failed"
+        );
       }
 
       const answer =
@@ -183,13 +220,16 @@ export default function Home() {
       await speak(answer);
 
     } catch (e) {
+      const errorMessage =
+        e instanceof Error
+          ? e.message
+          : "Something went wrong.";
+
       setMessages(m => [
         ...m,
         {
           role: "assistant",
-          content: e instanceof Error
-            ? e.message
-            : "Something went wrong."
+          content: errorMessage
         }
       ]);
 
@@ -200,12 +240,12 @@ export default function Home() {
     }
   }, [speak]);
 
-  // =====================================
-  // PUSH TO TALK
-  // =====================================
+  // =================================
+  // MANUAL PUSH TO TALK
+  // =================================
 
   const startPush = () => {
-    if (busyRef.current || listening) return;
+    if (busyRef.current) return;
 
     const SR =
       window.SpeechRecognition ||
@@ -215,28 +255,27 @@ export default function Home() {
       setVoiceError(
         "Speech Recognition is not supported. Open ULTRON in Chrome."
       );
-      setCommandMode(false);
       return;
     }
 
     try {
       setVoiceError("");
 
-      wakeRecognition.current?.stop();
-      wakeRecognition.current = null;
+      try {
+        wakeRecognition.current?.stop();
+      } catch {}
 
       const rec = new SR();
 
       rec.lang = language;
-      rec.interimResults = true;
       rec.continuous = false;
+      rec.interimResults = true;
       rec.maxAlternatives = 1;
 
       recognition.current = rec;
 
       rec.onstart = () => {
         setListening(true);
-        setVoiceError("");
       };
 
       rec.onresult = (e: any) => {
@@ -256,8 +295,8 @@ export default function Home() {
           e.results[e.results.length - 1];
 
         if (last.isFinal && transcript.trim()) {
-          setInput("");
           rec.stop();
+          setInput("");
           send(transcript);
         }
       };
@@ -265,21 +304,22 @@ export default function Home() {
       rec.onerror = (e: any) => {
         setListening(false);
 
+        if (
+          e.error === "aborted" ||
+          e.error === "no-speech"
+        ) {
+          return;
+        }
+
         const errors: Record<string, string> = {
           "not-allowed": "Microphone permission denied.",
-          "no-speech": "No voice detected. Try again.",
           "audio-capture": "Microphone not detected.",
-          network: "Speech recognition network error.",
-          aborted: "Voice recognition stopped."
+          network: "Speech recognition network error."
         };
 
         setVoiceError(
           errors[e.error] || `Voice error: ${e.error}`
         );
-
-        if (e.error === "no-speech" || e.error === "aborted") {
-          setCommandMode(false);
-        }
       };
 
       rec.onend = () => {
@@ -288,36 +328,29 @@ export default function Home() {
 
       rec.start();
 
-    } catch (e) {
+    } catch {
       setListening(false);
-      setCommandMode(false);
 
       setVoiceError(
-        e instanceof Error
-          ? e.message
-          : "Could not start microphone."
+        "Could not start microphone. Please try again."
       );
     }
   };
 
   const stopPush = () => {
-    recognition.current?.stop();
+    try {
+      recognition.current?.stop();
+    } catch {}
+
     setListening(false);
-    setCommandMode(false);
   };
 
-  // =====================================
-  // AUTOMATIC WAKE WORD LISTENER
-  // =====================================
+  // =================================
+  // CONTINUOUS WAKE WORD LISTENER
+  // =================================
 
   useEffect(() => {
-    if (
-      !wake ||
-      commandMode ||
-      listening ||
-      busy ||
-      speaking
-    ) {
+    if (!wake || busy || speaking) {
       return;
     }
 
@@ -326,12 +359,16 @@ export default function Home() {
       window.webkitSpeechRecognition;
 
     if (!SR) {
-      setWake(false);
       setVoiceError(
-        "Wake phrase is not supported. Use Chrome."
+        "Speech Recognition is not supported in this browser."
       );
+
+      setWake(false);
       return;
     }
+
+    let active = true;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const rec = new SR();
 
@@ -340,9 +377,11 @@ export default function Home() {
     rec.interimResults = true;
     rec.maxAlternatives = 1;
 
-    let active = true;
+    wakeRecognition.current = rec;
 
     rec.onstart = () => {
+      retryCount.current = 0;
+      setListening(true);
       setVoiceError("");
     };
 
@@ -357,73 +396,124 @@ export default function Home() {
         const transcript =
           e.results[i][0].transcript.trim();
 
-        const match = transcript.match(
-          /(?:wake\s+up\s+nexora|hey\s+nexora)/i
-        );
+        if (!transcript) continue;
 
-        if (match && active) {
-          active = false;
+        // Wake word detection
+        if (!commandRef.current) {
+          const match = transcript.match(
+            /(?:wake\s+up\s+nexora|hey\s+nexora)/i
+          );
 
+          if (match) {
+            const remaining = transcript
+              .slice(
+                match.index! + match[0].length
+              )
+              .trim();
+
+            setCommandMode(true);
+            commandRef.current = true;
+
+            if (remaining) {
+              rec.stop();
+              send(remaining);
+            } else {
+              setMessages(m => [
+                ...m,
+                {
+                  role: "assistant",
+                  content: "I'm listening. Tell me your command."
+                }
+              ]);
+            }
+          }
+        } else {
+          // Command detection
           rec.stop();
 
-          setCommandMode(true);
+          setCommandMode(false);
+          commandRef.current = false;
 
-          const cleaned = transcript
-            .replace(
-              /(?:wake\s+up\s+nexora|hey\s+nexora)/i,
-              ""
-            )
-            .trim();
-
-          if (cleaned) {
-            send(cleaned);
-          } else {
-            setTimeout(() => {
-              startPush();
-            }, 400);
-          }
-
-          break;
+          send(transcript);
         }
       }
     };
 
     rec.onerror = (e: any) => {
-      if (e.error !== "aborted") {
-        setVoiceError(
-          `Wake phrase error: ${e.error}`
-        );
+      if (!active) return;
+
+      if (
+        e.error === "aborted" ||
+        e.error === "no-speech"
+      ) {
+        return;
       }
+
+      if (e.error === "network") {
+        setVoiceError(
+          "Speech service network error. Reconnecting..."
+        );
+
+        retryCount.current += 1;
+        return;
+      }
+
+      if (e.error === "not-allowed") {
+        setVoiceError(
+          "Microphone permission denied. Allow microphone in Chrome."
+        );
+
+        setWake(false);
+        return;
+      }
+
+      setVoiceError(
+        `Wake phrase error: ${e.error}`
+      );
     };
 
     rec.onend = () => {
-      if (active) {
-        setTimeout(() => {
-          if (
-            active &&
-            wake &&
-            !commandMode &&
-            !listening &&
-            !busy
-          ) {
-            try {
-              rec.start();
-            } catch {}
-          }
-        }, 700);
-      }
-    };
+      setListening(false);
 
-    wakeRecognition.current = rec;
+      if (!active || !wakeRef.current) {
+        return;
+      }
+
+      const delay = Math.min(
+        1000 * Math.pow(2, retryCount.current),
+        15000
+      );
+
+      retryTimer = setTimeout(() => {
+        if (
+          active &&
+          wakeRef.current &&
+          !busyRef.current
+        ) {
+          try {
+            rec.start();
+          } catch {
+            retryCount.current += 1;
+          }
+        }
+      }, delay);
+    };
 
     try {
       rec.start();
     } catch {
-      setVoiceError("Could not start wake word listener.");
+      setVoiceError(
+        "Could not start Wake Listener. Check microphone permission."
+      );
     }
 
     return () => {
       active = false;
+
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
+
       rec.onend = null;
 
       try {
@@ -433,21 +523,15 @@ export default function Home() {
       if (wakeRecognition.current === rec) {
         wakeRecognition.current = null;
       }
+
+      setListening(false);
     };
 
-  }, [
-    wake,
-    commandMode,
-    listening,
-    busy,
-    speaking,
-    language,
-    send
-  ]);
+  }, [wake, busy, speaking, language, send]);
 
-  // =====================================
+  // =================================
   // UI
-  // =====================================
+  // =================================
 
   return (
     <main className="shell">
@@ -491,11 +575,13 @@ export default function Home() {
           {speaking
             ? "ULTRON IS SPEAKING"
             : listening
-            ? "LISTENING FOR COMMAND"
+            ? commandMode
+              ? "LISTENING FOR COMMAND"
+              : "LISTENING FOR WAKE WORD"
             : busy
             ? "PROCESSING REQUEST"
             : wake
-            ? "WAITING FOR WAKE WORD"
+            ? "RECONNECTING..."
             : "AWAITING INPUT"}
         </div>
 
@@ -514,11 +600,18 @@ export default function Home() {
           <button
             className={`mic ${listening ? "active" : ""}`}
             onClick={
-              listening
+              listening && !wake
                 ? stopPush
                 : () => {
-                    setCommandMode(true);
-                    startPush();
+                    if (wake) {
+                      setWake(false);
+
+                      setTimeout(() => {
+                        startPush();
+                      }, 500);
+                    } else {
+                      startPush();
+                    }
                   }
             }
           >
@@ -535,6 +628,9 @@ export default function Home() {
             className={`wake ${wake ? "on" : ""}`}
             onClick={() => {
               setVoiceError("");
+              retryCount.current = 0;
+              setCommandMode(false);
+              commandRef.current = false;
               setWake(v => !v);
             }}
           >
@@ -622,13 +718,13 @@ export default function Home() {
             )}
 
             <div ref={endRef} />
+
           </div>
 
           <form
             className="composer"
             onSubmit={e => {
               e.preventDefault();
-              setCommandMode(true);
               send(input);
             }}
           >
@@ -655,37 +751,53 @@ export default function Home() {
 
             <div className="cap">
               <Youtube />
+
               <div>
                 <b>YouTube Intelligence</b>
-                <small>Channel stats · comments · ideas</small>
+                <small>
+                  Channel stats · comments · ideas
+                </small>
               </div>
+
               <i />
             </div>
 
             <div className="cap">
               <CalendarDays />
+
               <div>
                 <b>Google Calendar</b>
-                <small>Meetings · scheduling</small>
+                <small>
+                  Meetings · scheduling
+                </small>
               </div>
+
               <i />
             </div>
 
             <div className="cap">
               <TrendingUp />
+
               <div>
                 <b>Market Snapshot</b>
-                <small>Quotes · informational analysis</small>
+                <small>
+                  Quotes · informational analysis
+                </small>
               </div>
+
               <i />
             </div>
 
             <div className="cap">
               <Brain />
+
               <div>
                 <b>Long-term Memory</b>
-                <small>Personal facts · recall</small>
+                <small>
+                  Personal facts · recall
+                </small>
               </div>
+
               <i />
             </div>
 
@@ -696,6 +808,7 @@ export default function Home() {
 
             <div>
               <b>Private by design</b>
+
               <small>
                 API keys stay server-side. Memory is stored for this app account only when configured.
               </small>
