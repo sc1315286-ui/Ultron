@@ -15,23 +15,21 @@ const declarations: any[] = [
     parameters: {
       type: SchemaType.OBJECT,
       properties: {},
-      required: [],
     },
   },
   {
     name: "youtube_latest_comments",
-    description: "Get recent comments on the configured YouTube channel videos.",
+    description: "Get recent comments on configured YouTube videos.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
         maxResults: { type: SchemaType.NUMBER },
       },
-      required: [],
     },
   },
   {
     name: "stock_quote",
-    description: "Get an informational stock quote and concise non-advisory context.",
+    description: "Get an informational stock quote.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
@@ -48,12 +46,11 @@ const declarations: any[] = [
       properties: {
         days: { type: SchemaType.NUMBER },
       },
-      required: [],
     },
   },
   {
     name: "calendar_create",
-    description: "Create a calendar event after the user clearly asks for it.",
+    description: "Create a calendar event when clearly requested.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
@@ -67,7 +64,7 @@ const declarations: any[] = [
   },
   {
     name: "remember_fact",
-    description: "Save a stable personal fact the user explicitly asks you to remember.",
+    description: "Save a stable fact explicitly requested by the user.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
@@ -110,16 +107,18 @@ async function runTool(name: string, args: any) {
 
 export async function POST(req: NextRequest) {
   try {
-    if (!process.env.GEMINI_KEY) {
+    const apiKey = process.env.GEMINI_KEY;
+
+    if (!apiKey) {
       return NextResponse.json(
-        {
-          error: "GEMINI_KEY is not configured. Add it to your environment variables.",
-        },
+        { error: "GEMINI_KEY is not configured." },
         { status: 503 }
       );
     }
 
-    const { message, history = [] } = await req.json();
+    const body = await req.json();
+    const message = body.message;
+    const history = Array.isArray(body.history) ? body.history : [];
 
     if (typeof message !== "string" || !message.trim()) {
       return NextResponse.json(
@@ -129,8 +128,7 @@ export async function POST(req: NextRequest) {
     }
 
     const memories = await recallMemory();
-
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_KEY);
+    const genAI = new GoogleGenerativeAI(apiKey);
 
     const model = genAI.getGenerativeModel({
       model: "gemini-2.0-flash",
@@ -140,28 +138,46 @@ export async function POST(req: NextRequest) {
         },
       ],
       systemInstruction: `
-You are ULTRON, a concise, capable personal voice assistant.
-Wake phrase is Hey Nexora.
+You are ULTRON, a concise and capable personal voice assistant.
+Your wake phrase is Hey Nexora.
 Use tools when relevant.
-Ask before any consequential calendar creation if date/time or attendee details are ambiguous.
+Ask before consequential calendar creation if details are ambiguous.
 Never claim a tool succeeded unless it returned success.
 For stocks provide information only, not buy/sell advice.
 Remember only stable facts explicitly requested by the user.
 
-Relevant long-term memory facts:
-${memories.map((x) => "- " + x.fact).join("\n") || "No saved facts yet."}
+Relevant long-term memory:
+${memories.map((x: any) => "- " + x.fact).join("\n") || "No saved facts yet."}
       `,
     });
 
-    const chat = model.startChat({
-      history: history.slice(-12).map((m: any) => ({
+    // Normalize history and remove invalid leading model messages.
+    const normalizedHistory = history
+      .filter(
+        (m: any) =>
+          m &&
+          (m.role === "user" || m.role === "assistant") &&
+          typeof m.content === "string" &&
+          m.content.trim()
+      )
+      .map((m: any) => ({
         role: m.role === "assistant" ? "model" : "user",
-        parts: [
-          {
-            text: String(m.content || ""),
-          },
-        ],
-      })),
+        parts: [{ text: m.content }],
+      }));
+
+    // Gemini requires history to begin with a user message.
+    while (
+      normalizedHistory.length > 0 &&
+      normalizedHistory[0].role !== "user"
+    ) {
+      normalizedHistory.shift();
+    }
+
+    // Keep only the latest 12 messages.
+    const safeHistory = normalizedHistory.slice(-12);
+
+    const chat = model.startChat({
+      history: safeHistory as any,
     });
 
     let result = await chat.sendMessage(message);
@@ -204,6 +220,8 @@ ${memories.map((x) => "- " + x.fact).join("\n") || "No saved facts yet."}
     });
 
   } catch (e) {
+    console.error("ULTRON CHAT ERROR:", e);
+
     return NextResponse.json(
       {
         error: e instanceof Error ? e.message : "Unexpected server error",
