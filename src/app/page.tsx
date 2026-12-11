@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-
 import {
   Mic,
   MicOff,
@@ -13,6 +12,12 @@ import {
   TrendingUp,
   ShieldCheck,
   Radio,
+  Search,
+  Sparkles,
+  MessageCircle,
+  Activity,
+  Globe,
+  Zap,
 } from "lucide-react";
 
 type Msg = {
@@ -55,10 +60,6 @@ const WAKE_LINES = [
     text: "Main yahin hoon. Aap bataiye.",
     spokenText: "मैं यहीं हूँ। आप बताइए।",
   },
-  {
-    text: "Achha ji, kahiye. Main sun rahi hoon.",
-    spokenText: "अच्छा जी, कहिए। मैं सुन रही हूँ।",
-  },
 ];
 
 function isYouTubeRequest(text: string) {
@@ -75,9 +76,7 @@ function isSearchRequest(text: string) {
 }
 
 function getSearchAnnouncement(text: string) {
-  const lower = text.toLowerCase();
-
-  if (lower.includes("youtube")) {
+  if (text.toLowerCase().includes("youtube")) {
     return {
       text: "Theek hai, main YouTube par search kar rahi hoon.",
       spokenText: "ठीक है, मैं यूट्यूब पर खोज रही हूँ।",
@@ -92,6 +91,179 @@ function getSearchAnnouncement(text: string) {
 
 function getRandomWakeLine() {
   return WAKE_LINES[Math.floor(Math.random() * WAKE_LINES.length)];
+}
+
+/* FEMALE AI AVATAR */
+
+function Avatar({
+  speaking,
+  listening,
+}: {
+  speaking: boolean;
+  listening: boolean;
+}) {
+  return (
+    <div
+      className={`avatar-stage ${
+        speaking ? "avatar-speaking" : ""
+      } ${listening ? "avatar-listening" : ""}`}
+    >
+      <div className="avatar-aura" />
+      <div className="avatar-ring avatar-ring-one" />
+      <div className="avatar-ring avatar-ring-two" />
+
+      <svg
+        className="avatar-art"
+        viewBox="0 0 320 390"
+        role="img"
+        aria-label="ULTRON female AI avatar"
+      >
+        <defs>
+          <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ff9ba8" />
+            <stop offset="45%" stopColor="#8e1734" />
+            <stop offset="100%" stopColor="#210814" />
+          </linearGradient>
+
+          <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ffe0d8" />
+            <stop offset="100%" stopColor="#c98283" />
+          </linearGradient>
+
+          <linearGradient id="clothes" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#35101e" />
+            <stop offset="100%" stopColor="#09090e" />
+          </linearGradient>
+        </defs>
+
+        {/* Hair behind face */}
+        <path
+          d="M56 178 C35 66 94 18 164 23 C250 20 290 92 270 210 L286 345 L36 345 Z"
+          fill="url(#hair)"
+          stroke="#ff536c"
+          strokeWidth="2"
+        />
+
+        {/* Neck */}
+        <path
+          d="M127 260 L125 315 L196 315 L190 257"
+          fill="url(#skin)"
+        />
+
+        {/* Body */}
+        <path
+          d="M47 390 C51 318 91 293 129 290 L190 290 C235 300 272 330 280 390 Z"
+          fill="url(#clothes)"
+          stroke="#ff405d"
+          strokeWidth="2"
+        />
+
+        {/* Face */}
+        <path
+          d="M83 133 C83 76 112 54 163 54 C216 54 239 91 236 153 L225 225 C216 271 191 290 160 290 C127 290 101 268 91 225 Z"
+          fill="url(#skin)"
+        />
+
+        {/* Hair sides */}
+        <path
+          d="M82 163 C60 91 96 29 161 25 C218 23 265 68 251 150 C231 115 222 91 221 69 C185 91 130 94 95 85 C97 119 92 143 82 163 Z"
+          fill="url(#hair)"
+        />
+
+        <path
+          d="M84 150 C58 193 68 267 98 305 L108 262 L99 189 Z"
+          fill="#64152b"
+        />
+
+        <path
+          d="M236 148 C266 191 251 270 225 310 L213 263 L226 186 Z"
+          fill="#64152b"
+        />
+
+        {/* Eyebrows */}
+        <path
+          d="M106 151 Q129 137 145 151"
+          fill="none"
+          stroke="#5b2530"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+
+        <path
+          d="M176 151 Q198 137 216 151"
+          fill="none"
+          stroke="#5b2530"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+
+        {/* Eyes */}
+        <g className="avatar-eyes">
+          <ellipse cx="126" cy="174" rx="17" ry="10" fill="#fff" />
+          <ellipse cx="194" cy="174" rx="17" ry="10" fill="#fff" />
+
+          <ellipse cx="127" cy="174" rx="7" ry="9" fill="#54202e" />
+          <ellipse cx="194" cy="174" rx="7" ry="9" fill="#54202e" />
+
+          <circle cx="129" cy="171" r="2.5" fill="#fff" />
+          <circle cx="196" cy="171" r="2.5" fill="#fff" />
+        </g>
+
+        {/* Nose */}
+        <path
+          d="M159 181 L153 209 Q160 216 168 209"
+          fill="none"
+          stroke="#b36b70"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+
+        {/* Idle lips */}
+        <path
+          className="avatar-mouth-idle"
+          d="M142 237 Q160 247 178 237"
+          fill="none"
+          stroke="#8d3049"
+          strokeWidth="4"
+          strokeLinecap="round"
+        />
+
+        {/* Animated mouth */}
+        <ellipse
+          className="avatar-mouth-open"
+          cx="160"
+          cy="239"
+          rx="12"
+          ry="3"
+          fill="#541021"
+        />
+
+        {/* Hair front */}
+        <path
+          d="M82 124 C87 50 128 24 174 29 C140 55 122 88 121 126 C107 111 94 109 82 124 Z"
+          fill="#35101f"
+        />
+
+        <path
+          d="M177 32 C225 39 250 77 239 133 C225 104 207 84 185 74 Z"
+          fill="#4e1025"
+        />
+
+        {/* Glowing collar */}
+        <path
+          d="M107 305 L160 333 L213 305"
+          fill="none"
+          stroke="#ff405d"
+          strokeWidth="3"
+        />
+      </svg>
+
+      <div className="avatar-name">
+        <span className="avatar-dot" />
+        ULTRON AVATAR
+      </div>
+    </div>
+  );
 }
 
 export default function Home() {
@@ -156,10 +328,7 @@ export default function Home() {
   const addAssistant = useCallback((content: string) => {
     setMessages((previous) => [
       ...previous,
-      {
-        role: "assistant",
-        content,
-      },
+      { role: "assistant", content },
     ]);
   }, []);
 
@@ -174,7 +343,10 @@ export default function Home() {
     } catch {}
 
     setListening(false);
+    listeningRef.current = false;
   }, []);
+
+  /* ELEVENLABS VOICE */
 
   const speak = useCallback(async (spokenText: string) => {
     if (!spokenText || !voiceRef.current) return;
@@ -200,7 +372,6 @@ export default function Home() {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-
         throw new Error(
           errorData?.error || "Voice response unavailable."
         );
@@ -237,7 +408,9 @@ export default function Home() {
       setSpeaking(false);
       speakingRef.current = false;
 
-      setVoiceError(error?.message || "Voice response unavailable.");
+      setVoiceError(
+        error?.message || "Voice response unavailable."
+      );
     }
   }, []);
 
@@ -253,8 +426,9 @@ export default function Home() {
     const userAgent = navigator.userAgent || "";
 
     if (/android/i.test(userAgent)) {
-      window.location.href = "intent://www.youtube.com/#Intent;package=com.google.android.youtube;scheme=https;end";
-      
+      window.location.href =
+        "intent://www.youtube.com/#Intent;package=com.google.android.youtube;scheme=https;end";
+
       setTimeout(() => {
         if (!document.hidden) {
           window.open("https://www.youtube.com/", "_blank");
@@ -264,6 +438,8 @@ export default function Home() {
       window.open("https://www.youtube.com/", "_blank");
     }
   }, []);
+
+  /* CHAT ENGINE */
 
   const send = useCallback(
     async (manualText?: string) => {
@@ -278,12 +454,14 @@ export default function Home() {
         content: message,
       };
 
-      const updatedMessages = [...messagesRef.current, userMessage];
+      const updatedMessages = [
+        ...messagesRef.current,
+        userMessage,
+      ];
 
       setMessages(updatedMessages);
       messagesRef.current = updatedMessages;
 
-      // YouTube command
       if (isYouTubeRequest(message)) {
         setBusy(true);
         busyRef.current = true;
@@ -307,7 +485,6 @@ export default function Home() {
       commandModeRef.current = false;
 
       try {
-        // Search announcement
         if (isSearchRequest(message)) {
           const announcement = getSearchAnnouncement(message);
 
@@ -316,7 +493,9 @@ export default function Home() {
             announcement.spokenText
           );
 
-          await new Promise((resolve) => setTimeout(resolve, 250));
+          await new Promise((resolve) =>
+            setTimeout(resolve, 250)
+          );
         }
 
         const history = updatedMessages
@@ -351,7 +530,8 @@ export default function Home() {
             : "Mujhe response nahi mila. Ek baar phir try kijiye.";
 
         const spokenText =
-          typeof data.spokenText === "string" && data.spokenText.trim()
+          typeof data.spokenText === "string" &&
+          data.spokenText.trim()
             ? data.spokenText.trim()
             : "मुझे जवाब नहीं मिल पाया। कृपया एक बार फिर कोशिश कीजिए।";
 
@@ -404,11 +584,14 @@ export default function Home() {
     }, 900);
   }, []);
 
+  /* MICROPHONE */
+
   const startRecognition = useCallback(() => {
     if (typeof window === "undefined") return;
 
     const SpeechRecognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
       setVoiceError(
@@ -440,7 +623,11 @@ export default function Home() {
       let finalTranscript = "";
       let interimTranscript = "";
 
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      for (
+        let i = event.resultIndex;
+        i < event.results.length;
+        i++
+      ) {
         const transcript = event.results[i][0].transcript;
 
         if (event.results[i].isFinal) {
@@ -456,7 +643,6 @@ export default function Home() {
 
       if (!spokenInput) return;
 
-      // Wake word detection
       if (wakeRef.current && !commandModeRef.current) {
         const wakeMatch = spokenInput.match(WAKE_RE);
 
@@ -482,7 +668,6 @@ export default function Home() {
         }
       }
 
-      // Command mode
       if (commandModeRef.current && finalTranscript.trim()) {
         const command = finalTranscript.trim();
 
@@ -497,10 +682,7 @@ export default function Home() {
       console.warn("Speech recognition error:", event.error);
 
       if (event.error === "not-allowed") {
-        setVoiceError(
-          "Microphone permission allow kijiye."
-        );
-
+        setVoiceError("Microphone permission allow kijiye.");
         setListening(false);
         listeningRef.current = false;
       }
@@ -560,7 +742,9 @@ export default function Home() {
     startRecognition();
   }, [startRecognition, stopRecognition]);
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     send();
   };
@@ -609,7 +793,10 @@ export default function Home() {
       }
     };
 
-    document.addEventListener("visibilitychange", handleVisibility);
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibility
+    );
 
     return () => {
       document.removeEventListener(
@@ -619,106 +806,86 @@ export default function Home() {
     };
   }, [scheduleRestart]);
 
+  const status = busy
+    ? "PROCESSING"
+    : speaking
+    ? "SPEAKING"
+    : listening
+    ? "LISTENING"
+    : "SYSTEM READY";
+
   return (
-    <main className="min-h-screen bg-[#05070d] text-white overflow-hidden">
-      <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-[-180px] left-1/2 -translate-x-1/2 w-[500px] h-[500px] rounded-full bg-blue-600/10 blur-[130px]" />
-        <div className="absolute bottom-[-180px] right-[-100px] w-[400px] h-[400px] rounded-full bg-purple-600/10 blur-[120px]" />
-      </div>
+    <main
+      className={`shell ${
+        speaking ? "speaking" : ""
+      } ${listening ? "listening" : ""}`}
+    >
+      {/* BACKGROUND */}
+      <div className="background-glow" />
 
-      <div className="relative z-10 max-w-5xl mx-auto px-4 py-5 md:py-8">
+      {/* HEADER */}
+      <header className="topbar">
+        <div className="brand">
+          <div className="brandmark">U</div>
 
-        {/* HEADER */}
-
-        <header className="flex items-center justify-between border-b border-white/10 pb-5">
           <div>
-            <h1 className="text-2xl md:text-3xl font-black tracking-[0.25em] text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 to-blue-500">
-              ULTRON
-            </h1>
+            <b>ULTRON</b>
+            <small>PERSONAL AI SYSTEM</small>
+          </div>
+        </div>
 
-            <p className="text-[10px] tracking-[0.3em] text-gray-500 mt-1">
-              PERSONAL AI SYSTEM
-            </p>
+        <div className="status">
+          <i />
+          <span>{status}</span>
+        </div>
+      </header>
+
+      {/* HERO */}
+      <section className="hero-layout">
+        <div className="avatar-column">
+          <Avatar
+            speaking={speaking}
+            listening={listening}
+          />
+        </div>
+
+        <div className="hero-content">
+          <div className="eyebrow">
+            <Sparkles size={13} />
+            NEXT GENERATION AI
           </div>
 
-          <div className="flex items-center gap-2">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                busy || speaking
-                  ? "bg-yellow-400"
-                  : "bg-green-400"
-              }`}
-            />
+          <h1>
+            Your Personal
+            <br />
+            <em>AI Assistant.</em>
+          </h1>
 
-            <span className="text-xs text-gray-400">
-              {busy
-                ? "PROCESSING"
-                : speaking
-                ? "SPEAKING"
-                : listening
-                ? "LISTENING"
-                : "SYSTEM READY"}
-            </span>
-          </div>
-        </header>
-
-        {/* CORE */}
-
-        <section className="py-10 md:py-14 flex flex-col items-center text-center">
-          <div
-            className={`relative w-40 h-40 md:w-52 md:h-52 rounded-full flex items-center justify-center border border-cyan-400/30 bg-gradient-to-br from-[#071b35] via-[#07101f] to-[#100b28] shadow-[0_0_70px_rgba(0,150,255,0.18)] ${
-              speaking || listening
-                ? "animate-pulse"
-                : ""
-            }`}
-          >
-            <div className="absolute inset-3 rounded-full border border-cyan-400/20" />
-
-            <div className="absolute inset-6 rounded-full border border-blue-400/20" />
-
-            <div className="absolute inset-0 rounded-full bg-blue-500/5 blur-xl" />
-
-            <Brain
-              size={65}
-              strokeWidth={1.2}
-              className="text-cyan-300 drop-shadow-[0_0_15px_rgba(34,211,238,0.8)]"
-            />
-          </div>
-
-          <h2 className="mt-7 text-xl md:text-2xl font-semibold tracking-widest">
+          <p className="sub">
             {speaking
-              ? "ULTRON IS SPEAKING"
+              ? "ULTRON is speaking..."
               : listening
-              ? "I AM LISTENING"
+              ? "I'm listening. Speak now..."
               : busy
-              ? "THINKING..."
-              : "YOUR AI ASSISTANT"}
-          </h2>
-
-          <p className="mt-2 text-sm text-gray-500">
-            {wake
-              ? "Wake mode is active"
-              : "Activate voice mode to talk"}
+              ? "Processing your request..."
+              : "Intelligence. Voice. Connection."}
           </p>
 
-          {/* CONTROLS */}
+          <div className="voice-wave">
+            {Array.from({ length: 25 }).map((_, index) => (
+              <span
+                key={index}
+                style={{
+                  animationDelay: `${index * 0.045}s`,
+                }}
+              />
+            ))}
+          </div>
 
-          <div className="flex flex-wrap justify-center gap-3 mt-7">
+          <div className="controls">
             <button
-              onClick={wake ? disableWake : enableWake}
-              className={`flex items-center gap-2 px-5 py-3 rounded-xl border transition ${
-                wake
-                  ? "bg-red-500/10 border-red-500/40 text-red-300"
-                  : "bg-cyan-500/10 border-cyan-400/30 text-cyan-300"
-              }`}
-            >
-              <Radio size={18} />
-              {wake ? "Disable Wake Mode" : "Enable Wake Mode"}
-            </button>
-
-            <button
+              className={`mic ${listening ? "active" : ""}`}
               onClick={manualListen}
-              className="flex items-center gap-2 px-5 py-3 rounded-xl border border-blue-400/30 bg-blue-500/10 text-blue-300"
             >
               {listening ? (
                 <MicOff size={18} />
@@ -726,185 +893,224 @@ export default function Home() {
                 <Mic size={18} />
               )}
 
-              {listening ? "Stop Mic" : "Speak"}
+              {listening ? "STOP LISTENING" : "TAP TO TALK"}
             </button>
 
             <button
+              className={`wake ${wake ? "on" : ""}`}
+              onClick={wake ? disableWake : enableWake}
+            >
+              <Radio size={17} />
+              {wake ? "WAKE ON" : "WAKE MODE"}
+            </button>
+
+            <button
+              className="iconbtn"
               onClick={toggleVoice}
-              className="flex items-center gap-2 px-5 py-3 rounded-xl border border-purple-400/30 bg-purple-500/10 text-purple-300"
+              aria-label="Toggle voice"
             >
               {voice ? (
-                <Volume2 size={18} />
+                <Volume2 size={19} />
               ) : (
-                <VolumeX size={18} />
+                <VolumeX size={19} />
               )}
-
-              {voice ? "Voice ON" : "Voice OFF"}
             </button>
           </div>
 
-          {voiceError && (
-            <p className="text-xs text-red-400 mt-4 max-w-md">
-              {voiceError}
-            </p>
-          )}
-        </section>
+          <div className="mini-status">
+            <span>
+              <i className={speaking ? "active-dot" : ""} />
+              VOICE {voice ? "ENABLED" : "DISABLED"}
+            </span>
 
-        {/* CHAT */}
-
-        <section className="rounded-2xl border border-white/10 bg-[#0a101c]/90 overflow-hidden shadow-2xl">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-            <div>
-              <h3 className="font-semibold tracking-wider">
-                CONVERSATION
-              </h3>
-
-              <p className="text-[10px] text-gray-500 mt-1">
-                ULTRON AI INTERFACE
-              </p>
-            </div>
-
-            <span className="text-xs text-cyan-400">
-              {messages.length} MESSAGES
+            <span>
+              <i className={listening ? "active-dot" : ""} />
+              MICROPHONE {listening ? "ACTIVE" : "IDLE"}
             </span>
           </div>
 
-          <div className="h-[350px] md:h-[420px] overflow-y-auto p-4 md:p-6 space-y-4">
+          {voiceError && (
+            <p className="error-message">{voiceError}</p>
+          )}
+        </div>
+      </section>
+
+      {/* MAIN WORKSPACE */}
+      <section className="workspace">
+        <div className="panel chat-panel">
+          <div className="panelhead">
+            <div>
+              <MessageCircle size={15} />
+              CONVERSATION
+            </div>
+
+            <span className="live">
+              <i />
+              LIVE SESSION
+            </span>
+          </div>
+
+          <div className="messages">
             {messages.map((message, index) => (
               <div
                 key={index}
-                className={`flex ${
-                  message.role === "user"
-                    ? "justify-end"
-                    : "justify-start"
+                className={`message ${
+                  message.role === "user" ? "user" : ""
                 }`}
               >
-                <div
-                  className={`max-w-[88%] md:max-w-[75%] rounded-2xl px-4 py-3 ${
-                    message.role === "user"
-                      ? "bg-blue-600/20 border border-blue-400/20 text-blue-100 rounded-br-sm"
-                      : "bg-[#111c2b] border border-cyan-400/10 text-gray-200 rounded-bl-sm"
-                  }`}
-                >
-                  <p className="text-[10px] mb-2 tracking-widest text-gray-500">
-                    {message.role === "user"
-                      ? "YOU"
-                      : "ULTRON"}
-                  </p>
+                <label>
+                  {message.role === "user"
+                    ? "YOU"
+                    : "ULTRON"}
+                </label>
 
-                  <p className="text-sm leading-7 whitespace-pre-wrap break-words">
-                    {message.content}
-                  </p>
-                </div>
+                <p>{message.content}</p>
               </div>
             ))}
 
             {busy && (
-              <div className="flex justify-start">
-                <div className="bg-[#111c2b] border border-cyan-400/10 rounded-xl px-4 py-3">
-                  <p className="text-xs text-cyan-300 animate-pulse">
-                    ULTRON is thinking...
-                  </p>
-                </div>
+              <div className="typing">
+                ULTRON IS THINKING
+                <span>...</span>
               </div>
             )}
           </div>
 
-          {/* INPUT */}
-
           <form
             onSubmit={handleSubmit}
-            className="p-4 border-t border-white/10 flex gap-2"
+            className="composer"
           >
             <input
               value={input}
-              onChange={(event) => setInput(event.target.value)}
+              onChange={(event) =>
+                setInput(event.target.value)
+              }
               placeholder="Message ULTRON..."
               disabled={busy}
-              className="flex-1 min-w-0 bg-[#050b14] border border-white/10 rounded-xl px-4 py-3 text-sm outline-none focus:border-cyan-400/40 placeholder:text-gray-600"
             />
 
             <button
               type="submit"
               disabled={busy || !input.trim()}
-              className="px-4 rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 disabled:opacity-40"
+              aria-label="Send message"
             >
-              <Send size={19} />
+              <Send size={18} />
             </button>
           </form>
-        </section>
+        </div>
 
-        {/* CAPABILITIES */}
+        {/* RIGHT SIDEBAR */}
+        <aside className="side">
+          <div className="panel core-panel">
+            <div className="panelhead">
+              <div>
+                <Activity size={15} />
+                ULTRON CORE
+              </div>
 
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
-          <div className="rounded-xl border border-white/10 bg-[#0a101c] p-4">
-            <Youtube className="text-red-400 mb-3" size={22} />
+              <span className="live">V3.0</span>
+            </div>
 
-            <h4 className="text-sm font-semibold">
-              YouTube Control
-            </h4>
+            <div className="core-visual">
+              <div className="core-orbit orbit-one" />
+              <div className="core-orbit orbit-two" />
 
-            <p className="text-xs text-gray-500 mt-1">
-              Voice command se YouTube open kijiye.
-            </p>
+              <div className="core">
+                <div className="core-inner">U</div>
+              </div>
+            </div>
+
+            <div className="core-info">
+              <b>{status}</b>
+              <small>AI SYSTEM OPERATIONAL</small>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-white/10 bg-[#0a101c] p-4">
-            <TrendingUp className="text-green-400 mb-3" size={22} />
+          <div className="panel capability-panel">
+            <div className="panelhead">
+              <div>
+                <Zap size={15} />
+                CAPABILITIES
+              </div>
+            </div>
 
-            <h4 className="text-sm font-semibold">
-              Live Information
-            </h4>
+            <div className="cap">
+              <Youtube />
 
-            <p className="text-xs text-gray-500 mt-1">
-              News, stocks aur online information.
-            </p>
+              <div>
+                <b>YouTube Control</b>
+                <small>Voice command integration</small>
+              </div>
+
+              <i />
+            </div>
+
+            <div className="cap">
+              <TrendingUp />
+
+              <div>
+                <b>Live Information</b>
+                <small>News and market information</small>
+              </div>
+
+              <i />
+            </div>
+
+            <div className="cap">
+              <Brain />
+
+              <div>
+                <b>Long-Term Memory</b>
+                <small>Connected memory features</small>
+              </div>
+
+              <i />
+            </div>
+
+            <div className="cap">
+              <Search />
+
+              <div>
+                <b>Smart Search</b>
+                <small>Online information search</small>
+              </div>
+
+              <i />
+            </div>
+
+            <div className="cap">
+              <Globe />
+
+              <div>
+                <b>Online Assistant</b>
+                <small>AI-powered responses</small>
+              </div>
+
+              <i />
+            </div>
           </div>
 
-          <div className="rounded-xl border border-white/10 bg-[#0a101c] p-4">
-            <Brain className="text-purple-400 mb-3" size={22} />
+          <div className="panel privacy">
+            <ShieldCheck size={22} />
 
-            <h4 className="text-sm font-semibold">
-              AI Memory
-            </h4>
+            <div>
+              <b>Privacy & Microphone</b>
 
-            <p className="text-xs text-gray-500 mt-1">
-              Connected memory features.
-            </p>
+              <small>
+                Microphone access browser permission ke through
+                kaam karta hai. Wake mode background ya locked
+                screen par hamesha active rehne ki guarantee
+                nahi deta.
+              </small>
+            </div>
           </div>
-        </section>
+        </aside>
+      </section>
 
-        {/* PRIVACY */}
-
-        <section className="mt-5 rounded-xl border border-green-400/10 bg-green-400/[0.03] p-4 flex gap-3">
-          <ShieldCheck
-            size={22}
-            className="text-green-400 shrink-0"
-          />
-
-          <div>
-            <h4 className="text-sm font-semibold text-green-300">
-              Privacy & Microphone
-            </h4>
-
-            <p className="text-xs text-gray-500 mt-1 leading-6">
-              Microphone access browser permission ke through kaam
-              karta hai. Wake mode background ya locked screen par
-              hamesha active rehne ki guarantee nahi deta.
-            </p>
-          </div>
-        </section>
-
-        {/* FOOTER */}
-
-        <footer className="text-center py-8 text-[10px] tracking-[0.25em] text-gray-600">
-          ULTRON CORE v3.0
-
-          <span className="block mt-2 text-cyan-500/60">
-            CONVERSATIONAL VOICE UPDATE
-          </span>
-        </footer>
-      </div>
+      <footer>
+        <span>ULTRON CORE V3.0</span>
+        <span>PERSONAL AI INTERFACE</span>
+      </footer>
     </main>
   );
 }
