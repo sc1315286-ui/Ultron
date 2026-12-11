@@ -10,7 +10,6 @@ import {
   VolumeX,
   Brain,
   Youtube,
-  CalendarDays,
   TrendingUp,
   ShieldCheck,
   Radio
@@ -28,11 +27,21 @@ declare global {
   }
 }
 
+// NEXORA WAKE-UP REPLIES
+const wakeReplies = [
+  "अरे वाह! NEXORA को याद किया आपने? बताइए, क्या करना है?",
+  "जी, मैं सुन रही हूँ। बोलिए, आपका क्या command है?",
+  "ओहो! Wake word मिल गया। बताइए, क्या मदद चाहिए?",
+  "हाँ जी, NEXORA तैयार है। बोलिए!",
+  "अरे, बुलाया आपने? बताइए ना, क्या करना है?",
+  "जी हुज़ूर! आपकी NEXORA online है।"
+];
+
 export default function Home() {
   const [messages, setMessages] = useState<Msg[]>([
     {
       role: "assistant",
-      content: "ULTRON online. Say Wake up Nexora or Hey Nexora."
+      content: "NEXORA online. Say Wake up Nexora or Hey Nexora."
     }
   ]);
 
@@ -150,7 +159,7 @@ export default function Home() {
           ? error.message
           : "Unknown voice error";
 
-      console.error("ULTRON TTS ERROR:", message);
+      console.error("NEXORA TTS ERROR:", message);
       setVoiceError(message);
 
     } finally {
@@ -161,6 +170,24 @@ export default function Home() {
       setSpeaking(false);
     }
   }, []);
+
+  // RANDOM WAKE-UP REPLY
+  const speakWakeReply = useCallback(() => {
+    const reply =
+      wakeReplies[
+        Math.floor(Math.random() * wakeReplies.length)
+      ];
+
+    setMessages(m => [
+      ...m,
+      {
+        role: "assistant",
+        content: reply
+      }
+    ]);
+
+    void speak(reply);
+  }, [speak]);
 
   // SEND MESSAGE
   const send = useCallback(async (text: string) => {
@@ -179,12 +206,13 @@ export default function Home() {
         { role: "user", content: clean },
         {
           role: "assistant",
-          content: "Opening YouTube. Please wait..."
+          content: "YouTube खोल रही हूँ। Please wait..."
         }
       ]);
 
       setCommandMode(false);
       commandRef.current = false;
+
       openYouTube();
 
       return;
@@ -219,7 +247,7 @@ export default function Home() {
       }
 
       const answer =
-        data.reply || "I couldn't form a response.";
+        data.reply || "मैं इसका जवाब अभी नहीं दे पा रही हूँ।";
 
       setMessages(m => [
         ...m,
@@ -262,7 +290,9 @@ export default function Home() {
       window.webkitSpeechRecognition;
 
     if (!SR) {
-      setVoiceError("Speech recognition is not supported. Open Chrome.");
+      setVoiceError(
+        "Speech recognition is not supported. Open Chrome."
+      );
       return;
     }
 
@@ -310,7 +340,10 @@ export default function Home() {
       rec.onerror = (e: any) => {
         setListening(false);
 
-        if (e.error === "aborted" || e.error === "no-speech") {
+        if (
+          e.error === "aborted" ||
+          e.error === "no-speech"
+        ) {
           return;
         }
 
@@ -350,7 +383,10 @@ export default function Home() {
       window.webkitSpeechRecognition;
 
     if (!SR) {
-      setVoiceError("Speech Recognition is not supported in this browser.");
+      setVoiceError(
+        "Speech Recognition is not supported in this browser."
+      );
+
       setWake(false);
       return;
     }
@@ -421,13 +457,7 @@ export default function Home() {
                   rec.stop();
                   send(remaining);
                 } else {
-                  setMessages(m => [
-                    ...m,
-                    {
-                      role: "assistant",
-                      content: "I'm listening. Tell me your command."
-                    }
-                  ]);
+                  speakWakeReply();
                 }
               }
             } else {
@@ -443,13 +473,19 @@ export default function Home() {
           setListening(false);
 
           if (e.error === "not-allowed") {
-            setVoiceError("Microphone permission denied. Allow microphone in Chrome.");
+            setVoiceError(
+              "Microphone permission denied. Allow microphone in Chrome."
+            );
+
             setWake(false);
             return;
           }
 
           if (e.error === "network") {
-            setVoiceError("Speech service network error. Retrying...");
+            setVoiceError(
+              "Speech service network error. Retrying..."
+            );
+
             retryCount.current++;
           }
         };
@@ -457,7 +493,13 @@ export default function Home() {
         rec.onend = () => {
           setListening(false);
 
-          if (!active || !wakeRef.current || busyRef.current) return;
+          if (
+            !active ||
+            !wakeRef.current ||
+            busyRef.current
+          ) {
+            return;
+          }
 
           clearRestart();
 
@@ -498,7 +540,10 @@ export default function Home() {
       }
     };
 
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener(
+      "visibilitychange",
+      onVisibilityChange
+    );
 
     startListener();
 
@@ -525,7 +570,14 @@ export default function Home() {
 
       setListening(false);
     };
-  }, [wake, busy, speaking, language, send]);
+  }, [
+    wake,
+    busy,
+    speaking,
+    language,
+    send,
+    speakWakeReply
+  ]);
 
   // UI
   return (
@@ -533,10 +585,11 @@ export default function Home() {
 
       <header>
         <div className="brand">
-          <div className="brandmark">U</div>
+          <div className="brandmark">N</div>
+
           <div>
-            <b>ULTRON</b>
-            <small>PERSONAL INTELLIGENCE SYSTEM</small>
+            <b>NEXORA</b>
+            <small>PERSONAL AI ASSISTANT</small>
           </div>
         </div>
 
@@ -553,14 +606,15 @@ export default function Home() {
         }`}>
           <div className="orbit o1" />
           <div className="orbit o2" />
+
           <div className="core">
-            <div className="core-inner">U</div>
+            <div className="core-inner">N</div>
           </div>
         </div>
 
         <div className="eyebrow">
           {speaking
-            ? "ULTRON IS SPEAKING"
+            ? "NEXORA IS SPEAKING"
             : listening
             ? commandMode
               ? "LISTENING FOR COMMAND"
@@ -579,7 +633,7 @@ export default function Home() {
         </h1>
 
         <p className="sub">
-          Voice-first personal AI · Memory enabled · Tool-connected
+          Female AI Voice · Memory enabled · Tool-connected
         </p>
 
         <div className="controls">
@@ -598,8 +652,11 @@ export default function Home() {
             }}
           >
             {listening ? <MicOff /> : <Mic />}
+
             <span>
-              {listening ? "STOP LISTENING" : "PUSH TO TALK"}
+              {listening
+                ? "STOP LISTENING"
+                : "PUSH TO TALK"}
             </span>
           </button>
 
@@ -614,7 +671,10 @@ export default function Home() {
             }}
           >
             <Radio size={16} />
-            {wake ? "WAKE PHRASE ON" : "WAKE PHRASE OFF"}
+
+            {wake
+              ? "WAKE PHRASE ON"
+              : "WAKE PHRASE OFF"}
           </button>
 
           <button
@@ -639,8 +699,13 @@ export default function Home() {
               color: "white"
             }}
           >
-            <option value="en-IN">English (India)</option>
-            <option value="hi-IN">Hindi (India)</option>
+            <option value="en-IN">
+              English (India)
+            </option>
+
+            <option value="hi-IN">
+              Hindi (India)
+            </option>
           </select>
         </div>
 
@@ -669,17 +734,23 @@ export default function Home() {
           <div className="messages">
 
             {messages.map((m, i) => (
-              <div className={`message ${m.role}`} key={i}>
+              <div
+                className={`message ${m.role}`}
+                key={i}
+              >
                 <label>
-                  {m.role === "assistant" ? "ULTRON" : "YOU"}
+                  {m.role === "assistant"
+                    ? "NEXORA"
+                    : "YOU"}
                 </label>
+
                 <p>{m.content}</p>
               </div>
             ))}
 
             {busy && (
               <div className="typing">
-                ULTRON IS THINKING
+                NEXORA IS THINKING
                 <span>···</span>
               </div>
             )}
@@ -697,7 +768,7 @@ export default function Home() {
             <input
               value={input}
               onChange={e => setInput(e.target.value)}
-              placeholder="Ask Ultron anything..."
+              placeholder="Ask Nexora anything..."
             />
 
             <button disabled={!input.trim() || busy}>
@@ -710,53 +781,61 @@ export default function Home() {
         <aside className="side">
 
           <div className="panel">
+
             <div className="panelhead">
               CONNECTED CAPABILITIES
             </div>
 
             <div className="cap">
               <Youtube />
+
               <div>
                 <b>YouTube Intelligence</b>
-                <small>Channel stats · comments · ideas</small>
+                <small>
+                  Channel stats · comments · ideas
+                </small>
               </div>
-              <i />
-            </div>
 
-            <div className="cap">
-              <CalendarDays />
-              <div>
-                <b>Google Calendar</b>
-                <small>Meetings · scheduling</small>
-              </div>
               <i />
             </div>
 
             <div className="cap">
               <TrendingUp />
+
               <div>
                 <b>Market Snapshot</b>
-                <small>Quotes · informational analysis</small>
+                <small>
+                  Quotes · informational analysis
+                </small>
               </div>
+
               <i />
             </div>
 
             <div className="cap">
               <Brain />
+
               <div>
                 <b>Long-term Memory</b>
-                <small>Personal facts · recall</small>
+                <small>
+                  Personal facts · recall
+                </small>
               </div>
+
               <i />
             </div>
+
           </div>
 
           <div className="panel privacy">
             <ShieldCheck />
+
             <div>
               <b>Private by design</b>
+
               <small>
-                API keys stay server-side. Memory is stored for this app account only when configured.
+                API keys stay server-side. Memory is stored
+                for this app account only when configured.
               </small>
             </div>
           </div>
@@ -765,7 +844,7 @@ export default function Home() {
       </section>
 
       <footer>
-        ULTRON CORE v1.0
+        NEXORA CORE v1.0
         <span>BUILT FOR PERSONAL USE</span>
       </footer>
 
