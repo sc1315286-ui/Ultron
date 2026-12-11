@@ -1,9 +1,18 @@
-          "use client";
+"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+
 import {
-  Mic, MicOff, Send, Volume2, VolumeX, Brain, Youtube,
-  TrendingUp, ShieldCheck, Radio
+  Mic,
+  MicOff,
+  Send,
+  Volume2,
+  VolumeX,
+  Brain,
+  Youtube,
+  TrendingUp,
+  ShieldCheck,
+  Radio,
 } from "lucide-react";
 
 type Msg = {
@@ -11,7 +20,11 @@ type Msg = {
   content: string;
 };
 
-type RecognitionEvent = any;
+type AIResponse = {
+  text?: string;
+  spokenText?: string;
+  error?: string;
+};
 
 declare global {
   interface Window {
@@ -20,73 +33,74 @@ declare global {
   }
 }
 
-// =====================================
-// ULTRON CONFIGURATION
-// =====================================
-
 const AI_NAME = "ULTRON";
 
 const WAKE_RE =
-  /\b(?:hey|hello|hi|wake up|ok|okay)\s+(?:ultron|ultra|nexora|next ora|next ra|nixora)\b|\b(?:ultron|ultra|nexora|next ora|next ra)\b/i;
+  /(?:hey|hello|hi|wake up|ok|okay|hey there)\s*(?:ultron|nexora|nixora)|(?:ultron|nexora|nixora)\s*(?:wake up|are you there)/i;
 
 const WAKE_LINES = [
-  "Haan ji jaan, main sun rahi hoon. Boliye, kya help chahiye?",
-  "Ji, main ready hoon jaan. Aap bataiye, kya karna hai?",
-  "Arey haan, boliye. Main sun rahi hoon jaan.",
-  "Achha ji, bataiye. Kya baat hai?",
-  "Main yahin hoon jaan. Aap apni baat kahiye."
+  {
+    text: "Haan ji, main sun rahi hoon. Aap boliye.",
+    spokenText: "हाँ जी, मैं सुन रही हूँ। आप बोलिए।",
+  },
+  {
+    text: "Ji, main ready hoon. Bataiye kya karna hai?",
+    spokenText: "जी, मैं तैयार हूँ। बताइए, क्या करना है?",
+  },
+  {
+    text: "Haan, boliye. Main aapki baat sun rahi hoon.",
+    spokenText: "हाँ, बोलिए। मैं आपकी बात सुन रही हूँ।",
+  },
+  {
+    text: "Main yahin hoon. Aap bataiye.",
+    spokenText: "मैं यहीं हूँ। आप बताइए।",
+  },
+  {
+    text: "Achha ji, kahiye. Main sun rahi hoon.",
+    spokenText: "अच्छा जी, कहिए। मैं सुन रही हूँ।",
+  },
 ];
-
-// =====================================
-// COMMAND DETECTION
-// =====================================
 
 function isYouTubeRequest(text: string) {
   return (
-    /(?:open|launch|start|play)\s+(?:the\s+)?youtube/i.test(text) ||
-    /youtube\s+(?:open|kholo|khol\s+do|chalao|start|launch)/i.test(text) ||
-    /(?:youtube|you tube)\s+(?:app\s+)?(?:open|kholo|chalao)/i.test(text) ||
-    /(?:open|kholo|chalao)\s+(?:youtube|you tube)/i.test(text)
+    /\b(open|launch|start|kholo|chalao)\b.*\byoutube\b/i.test(text) ||
+    /\byoutube\b.*\b(open|kholo|launch|start)\b/i.test(text)
   );
 }
 
 function isSearchRequest(text: string) {
-  return (
-    /\b(search|find|latest|news|weather|price|stock|who is|what happened|check|google)\b/i.test(text) ||
-    /search karo|search kar|dhundo|dhundho|khojo|pata karo|maloom karo|latest batao|news batao|check karo/i.test(text)
+  return /\b(search|google|find|look up|dhundo|search karo|khojo)\b/i.test(
+    text
   );
 }
 
 function getSearchAnnouncement(text: string) {
-  if (/weather|mausam/i.test(text)) {
-    return "Ek minute jaan, main abhi weather ki information check kar rahi hoon.";
+  const lower = text.toLowerCase();
+
+  if (lower.includes("youtube")) {
+    return {
+      text: "Theek hai, main YouTube par search kar rahi hoon.",
+      spokenText: "ठीक है, मैं यूट्यूब पर खोज रही हूँ।",
+    };
   }
 
-  if (/news|khabar/i.test(text)) {
-    return "Achha, main abhi latest news search kar rahi hoon jaan.";
-  }
-
-  if (/stock|share|price|market/i.test(text)) {
-    return "Rukiye jaan, main iska latest market data check kar rahi hoon.";
-  }
-
-  if (/youtube/i.test(text)) {
-    return "Ek minute jaan, main YouTube se related information check kar rahi hoon.";
-  }
-
-  return "Ek minute jaan, main aapke liye information search kar rahi hoon.";
+  return {
+    text: "Ek second, main aapke liye search kar rahi hoon.",
+    spokenText: "एक सेकंड, मैं आपके लिए खोज रही हूँ।",
+  };
 }
 
-// =====================================
-// MAIN COMPONENT
-// =====================================
+function getRandomWakeLine() {
+  return WAKE_LINES[Math.floor(Math.random() * WAKE_LINES.length)];
+}
 
 export default function Home() {
   const [messages, setMessages] = useState<Msg[]>([
     {
       role: "assistant",
-      content: "Hey! Main ULTRON hoon. Boliye jaan, aaj main aapki kya help kar sakti hoon?"
-    }
+      content:
+        "Hey! Main ULTRON hoon. Boliye, main aapki kya help kar sakti hoon?",
+    },
   ]);
 
   const [input, setInput] = useState("");
@@ -98,71 +112,62 @@ export default function Home() {
   const [voice, setVoice] = useState(true);
   const [voiceError, setVoiceError] = useState("");
 
-  const [language] = useState("hi-IN");
-
-  const endRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const shouldListenRef = useRef(false);
-  const wakeEnabledRef = useRef(false);
+  const wakeRef = useRef(false);
   const commandModeRef = useRef(false);
   const busyRef = useRef(false);
   const speakingRef = useRef(false);
   const voiceRef = useRef(true);
-  const restartingRef = useRef(false);
+  const listeningRef = useRef(false);
 
-  const restartTimerRef =
-    useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const restartTimerRef = useRef<any>(null);
   const messagesRef = useRef<Msg[]>(messages);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
 
   useEffect(() => {
-    voiceRef.current = voice;
-  }, [voice]);
+    wakeRef.current = wake;
+  }, [wake]);
+
+  useEffect(() => {
+    commandModeRef.current = commandMode;
+  }, [commandMode]);
 
   useEffect(() => {
     busyRef.current = busy;
   }, [busy]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, busy]);
+    speakingRef.current = speaking;
+  }, [speaking]);
 
-  // =====================================
-  // MESSAGE HELPERS
-  // =====================================
+  useEffect(() => {
+    voiceRef.current = voice;
+  }, [voice]);
+
+  useEffect(() => {
+    listeningRef.current = listening;
+  }, [listening]);
 
   const addAssistant = useCallback((content: string) => {
-    setMessages(prev => [
-      ...prev,
-      { role: "assistant", content }
+    setMessages((previous) => [
+      ...previous,
+      {
+        role: "assistant",
+        content,
+      },
     ]);
   }, []);
-
-  // =====================================
-  // FUNCTION REFERENCES
-  // =====================================
-
-  const scheduleRestartRef = useRef<(delay?: number) => void>(() => {});
-  const speakRef = useRef<(text: string) => Promise<void>>(async () => {});
-  const sendMessageRef = useRef<(text: string) => Promise<void>>(async () => {});
-
-  // =====================================
-  // STOP RECOGNITION
-  // =====================================
 
   const stopRecognition = useCallback(() => {
     if (restartTimerRef.current) {
       clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
     }
-
-    restartTimerRef.current = null;
-    shouldListenRef.current = false;
 
     try {
       recognitionRef.current?.stop();
@@ -171,112 +176,243 @@ export default function Home() {
     setListening(false);
   }, []);
 
-  // =====================================
-  // SPEAK ENGINE
-  // =====================================
-
-  const speak = useCallback(async (text: string) => {
-    if (!voiceRef.current || !text.trim()) return;
-
-    speakingRef.current = true;
-    setSpeaking(true);
+  const speak = useCallback(async (spokenText: string) => {
+    if (!spokenText || !voiceRef.current) return;
 
     try {
-      try {
-        recognitionRef.current?.stop();
-      } catch {}
+      setVoiceError("");
 
-      recognitionRef.current = null;
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = "";
+        audioRef.current = null;
+      }
 
       const response = await fetch("/api/voice", {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
         },
-        body: JSON.stringify({ text })
+        body: JSON.stringify({
+          text: spokenText,
+        }),
       });
 
       if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
+        const errorData = await response.json().catch(() => ({}));
 
         throw new Error(
-          data.error ||
-          data.details ||
-          `Voice API error ${response.status}`
+          errorData?.error || "Voice response unavailable."
         );
       }
 
-      const blob = await response.blob();
+      const audioBlob = await response.blob();
+      const audioUrl = URL.createObjectURL(audioBlob);
 
-      if (!blob.size) {
-        throw new Error("Voice audio empty mila.");
-      }
-
-      const url = URL.createObjectURL(blob);
-
-      const audio = new Audio(url);
+      const audio = new Audio(audioUrl);
       audioRef.current = audio;
 
-      await new Promise<void>((resolve, reject) => {
-        audio.onended = () => resolve();
+      setSpeaking(true);
+      speakingRef.current = true;
 
-        audio.onerror = () => {
-          reject(new Error("Audio playback fail ho gaya."));
-        };
+      audio.onended = () => {
+        setSpeaking(false);
+        speakingRef.current = false;
+        URL.revokeObjectURL(audioUrl);
+        audioRef.current = null;
+      };
 
-        audio.play().catch(reject);
-      });
+      audio.onerror = () => {
+        setSpeaking(false);
+        speakingRef.current = false;
+        URL.revokeObjectURL(audioUrl);
+        audioRef.current = null;
+        setVoiceError("Audio play nahi ho pa raha hai.");
+      };
 
-      URL.revokeObjectURL(url);
-
+      await audio.play();
     } catch (error: any) {
-      setVoiceError(
-        error?.message || "Voice response unavailable."
-      );
-    } finally {
-      speakingRef.current = false;
-      setSpeaking(false);
+      console.error("Voice error:", error);
 
-      if (
-        wakeEnabledRef.current &&
-        shouldListenRef.current &&
-        !busyRef.current
-      ) {
-        scheduleRestartRef.current(650);
-      }
+      setSpeaking(false);
+      speakingRef.current = false;
+
+      setVoiceError(error?.message || "Voice response unavailable.");
     }
   }, []);
 
-  speakRef.current = speak;
+  const speakAnnouncement = useCallback(
+    async (text: string, spokenText: string) => {
+      addAssistant(text);
+      await speak(spokenText);
+    },
+    [addAssistant, speak]
+  );
 
-  // =====================================
-  // RECOGNITION ENGINE
-  // =====================================
+  const openYouTube = useCallback(() => {
+    const userAgent = navigator.userAgent || "";
+
+    if (/android/i.test(userAgent)) {
+      window.location.href = "intent://www.youtube.com/#Intent;package=com.google.android.youtube;scheme=https;end";
+      
+      setTimeout(() => {
+        if (!document.hidden) {
+          window.open("https://www.youtube.com/", "_blank");
+        }
+      }, 1500);
+    } else {
+      window.open("https://www.youtube.com/", "_blank");
+    }
+  }, []);
+
+  const send = useCallback(
+    async (manualText?: string) => {
+      const message = (manualText ?? input).trim();
+
+      if (!message || busyRef.current) return;
+
+      setInput("");
+
+      const userMessage: Msg = {
+        role: "user",
+        content: message,
+      };
+
+      const updatedMessages = [...messagesRef.current, userMessage];
+
+      setMessages(updatedMessages);
+      messagesRef.current = updatedMessages;
+
+      // YouTube command
+      if (isYouTubeRequest(message)) {
+        setBusy(true);
+        busyRef.current = true;
+
+        await speakAnnouncement(
+          "Theek hai, main YouTube open kar rahi hoon.",
+          "ठीक है, मैं यूट्यूब खोल रही हूँ।"
+        );
+
+        openYouTube();
+
+        setBusy(false);
+        busyRef.current = false;
+        return;
+      }
+
+      setBusy(true);
+      busyRef.current = true;
+
+      setCommandMode(false);
+      commandModeRef.current = false;
+
+      try {
+        // Search announcement
+        if (isSearchRequest(message)) {
+          const announcement = getSearchAnnouncement(message);
+
+          await speakAnnouncement(
+            announcement.text,
+            announcement.spokenText
+          );
+
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+
+        const history = updatedMessages
+          .slice(-12)
+          .map((item) => ({
+            role: item.role,
+            content: item.content,
+          }));
+
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message,
+            history,
+          }),
+        });
+
+        const data: AIResponse = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data?.error || "AI response unavailable."
+          );
+        }
+
+        const screenText =
+          typeof data.text === "string" && data.text.trim()
+            ? data.text.trim()
+            : "Mujhe response nahi mila. Ek baar phir try kijiye.";
+
+        const spokenText =
+          typeof data.spokenText === "string" && data.spokenText.trim()
+            ? data.spokenText.trim()
+            : "मुझे जवाब नहीं मिल पाया। कृपया एक बार फिर कोशिश कीजिए।";
+
+        addAssistant(screenText);
+
+        if (voiceRef.current) {
+          await speak(spokenText);
+        }
+      } catch (error: any) {
+        console.error("Chat error:", error);
+
+        const errorMessage =
+          "Abhi response nahi mil pa raha hai. Thodi der baad try kijiye.";
+
+        addAssistant(errorMessage);
+
+        if (voiceRef.current) {
+          await speak(
+            "अभी जवाब नहीं मिल पा रहा है। थोड़ी देर बाद कोशिश कीजिए।"
+          );
+        }
+      } finally {
+        setBusy(false);
+        busyRef.current = false;
+
+        if (wakeRef.current) {
+          scheduleRestart();
+        }
+      }
+    },
+    [input, addAssistant, speak, speakAnnouncement, openYouTube]
+  );
+
+  const scheduleRestart = useCallback(() => {
+    if (!wakeRef.current) return;
+    if (busyRef.current || speakingRef.current) return;
+
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+    }
+
+    restartTimerRef.current = setTimeout(() => {
+      if (
+        wakeRef.current &&
+        !busyRef.current &&
+        !speakingRef.current
+      ) {
+        startRecognition();
+      }
+    }, 900);
+  }, []);
 
   const startRecognition = useCallback(() => {
-    if (
-      !wakeEnabledRef.current ||
-      !shouldListenRef.current ||
-      busyRef.current ||
-      speakingRef.current
-    ) {
-      return;
-    }
+    if (typeof window === "undefined") return;
 
-    if (
-      document.visibilityState !== "visible" ||
-      restartingRef.current
-    ) {
-      return;
-    }
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
 
-    const SR =
-      window.SpeechRecognition ||
-      window.webkitSpeechRecognition;
-
-    if (!SR) {
+    if (!SpeechRecognition) {
       setVoiceError(
-        "Is browser mein voice recognition support nahi hai. Android Chrome use kijiye."
+        "Is browser mein voice recognition support nahi hai. Chrome use kijiye."
       );
       return;
     }
@@ -285,720 +421,490 @@ export default function Home() {
       try {
         recognitionRef.current.stop();
       } catch {}
-
-      recognitionRef.current = null;
     }
 
-    restartingRef.current = true;
+    const recognition = new SpeechRecognition();
 
-    try {
-      const rec = new SR();
+    recognition.lang = "hi-IN";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
 
-      recognitionRef.current = rec;
+    recognition.onstart = () => {
+      setListening(true);
+      listeningRef.current = true;
+      setVoiceError("");
+    };
 
-      rec.lang = language;
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.maxAlternatives = 3;
+    recognition.onresult = (event: any) => {
+      let finalTranscript = "";
+      let interimTranscript = "";
 
-      rec.onstart = () => {
-        restartingRef.current = false;
-        setListening(true);
-        setVoiceError("");
-      };
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = event.results[i][0].transcript;
 
-      rec.onresult = (event: RecognitionEvent) => {
-        let finalText = "";
-
-        for (
-          let i = event.resultIndex;
-          i < event.results.length;
-          i++
-        ) {
-          if (event.results[i].isFinal) {
-            finalText += ` ${event.results[i][0].transcript}`;
-          }
-        }
-
-        const transcript = finalText.trim();
-
-        if (!transcript) return;
-
-        // Wake phrase mode
-        if (!commandModeRef.current) {
-          const match = transcript.match(WAKE_RE);
-
-          if (!match) return;
-
-          const remainder = transcript
-            .slice((match.index || 0) + match[0].length)
-            .trim();
-
-          commandModeRef.current = true;
-          setCommandMode(true);
-
-          try {
-            rec.stop();
-          } catch {}
-
-          recognitionRef.current = null;
-
-          if (remainder) {
-            void sendMessageRef.current(remainder);
-          } else {
-            const line =
-              WAKE_LINES[
-                Math.floor(Math.random() * WAKE_LINES.length)
-              ];
-
-            addAssistant(line);
-
-            void speakRef.current(line).finally(() => {
-              commandModeRef.current = true;
-              setCommandMode(true);
-
-              shouldListenRef.current = true;
-
-              scheduleRestartRef.current(450);
-            });
-          }
-
+        if (event.results[i].isFinal) {
+          finalTranscript += transcript;
         } else {
-          commandModeRef.current = false;
-          setCommandMode(false);
-
-          try {
-            rec.stop();
-          } catch {}
-
-          recognitionRef.current = null;
-
-          void sendMessageRef.current(transcript);
+          interimTranscript += transcript;
         }
-      };
-
-      rec.onerror = (event: any) => {
-        restartingRef.current = false;
-        setListening(false);
-
-        if (
-          event.error === "not-allowed" ||
-          event.error === "service-not-allowed"
-        ) {
-          setVoiceError(
-            "Microphone permission allow kijiye. Browser site settings mein Microphone ON karein."
-          );
-
-          wakeEnabledRef.current = false;
-          shouldListenRef.current = false;
-
-          setWake(false);
-
-        } else if (
-          event.error !== "aborted" &&
-          event.error !== "no-speech"
-        ) {
-          setVoiceError(
-            `Voice recognition issue: ${event.error}. Dobara try kar rahi hoon.`
-          );
-        }
-      };
-
-      rec.onend = () => {
-        restartingRef.current = false;
-        setListening(false);
-
-        if (
-          wakeEnabledRef.current &&
-          shouldListenRef.current &&
-          !busyRef.current &&
-          !speakingRef.current
-        ) {
-          scheduleRestartRef.current(700);
-        }
-      };
-
-      rec.start();
-
-    } catch {
-      restartingRef.current = false;
-      setListening(false);
-
-      setVoiceError(
-        "Microphone start nahi hua. Page reload karke permission check kijiye."
-      );
-
-      if (
-        wakeEnabledRef.current &&
-        shouldListenRef.current
-      ) {
-        scheduleRestartRef.current(1800);
       }
-    }
-  }, [language, addAssistant]);
 
-  // =====================================
-  // RESTART TIMER
-  // =====================================
+      const spokenInput = (
+        finalTranscript || interimTranscript
+      ).trim();
 
-  scheduleRestartRef.current = (delay = 600) => {
-    if (restartTimerRef.current) {
-      clearTimeout(restartTimerRef.current);
-    }
+      if (!spokenInput) return;
 
-    restartTimerRef.current = setTimeout(() => {
+      // Wake word detection
+      if (wakeRef.current && !commandModeRef.current) {
+        const wakeMatch = spokenInput.match(WAKE_RE);
+
+        if (wakeMatch) {
+          const remainingText = spokenInput
+            .replace(WAKE_RE, "")
+            .trim()
+            .replace(/^[,.\s]+/, "");
+
+          setCommandMode(true);
+          commandModeRef.current = true;
+
+          if (remainingText.length > 1) {
+            send(remainingText);
+          } else {
+            const line = getRandomWakeLine();
+
+            addAssistant(line.text);
+            speak(line.spokenText);
+          }
+
+          return;
+        }
+      }
+
+      // Command mode
+      if (commandModeRef.current && finalTranscript.trim()) {
+        const command = finalTranscript.trim();
+
+        setCommandMode(false);
+        commandModeRef.current = false;
+
+        send(command);
+      }
+    };
+
+    recognition.onerror = (event: any) => {
+      console.warn("Speech recognition error:", event.error);
+
+      if (event.error === "not-allowed") {
+        setVoiceError(
+          "Microphone permission allow kijiye."
+        );
+
+        setListening(false);
+        listeningRef.current = false;
+      }
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+      listeningRef.current = false;
+
       if (
-        wakeEnabledRef.current &&
-        shouldListenRef.current &&
+        wakeRef.current &&
         !busyRef.current &&
         !speakingRef.current
       ) {
-        startRecognition();
+        scheduleRestart();
       }
-    }, delay);
-  };
+    };
 
-  // =====================================
-  // YOUTUBE ACTION
-  // =====================================
+    recognitionRef.current = recognition;
 
-  const openYouTube = useCallback(() => {
-    const intent =
-      "intent://www.youtube.com/#Intent;scheme=https;package=com.google.android.youtube;S.browser_fallback_url=https%3A%2F%2Fwww.youtube.com%2F;end";
-
-    window.location.href = intent;
-  }, []);
-
-  // =====================================
-  // MAIN MESSAGE HANDLER
-  // =====================================
-
-  const send = useCallback(async (rawText: string) => {
-    const clean = rawText.trim();
-
-    if (!clean || busyRef.current) return;
-
-    setInput("");
-
-    // Save user message
-    setMessages(prev => [
-      ...prev,
-      {
-        role: "user",
-        content: clean
-      }
-    ]);
-
-    // =================================
-    // YOUTUBE COMMAND
-    // =================================
-
-    if (isYouTubeRequest(clean)) {
-      const announcement =
-        "Achha ji, main abhi YouTube open kar rahi hoon.";
-
-      addAssistant(announcement);
-
-      if (wakeEnabledRef.current) {
-        commandModeRef.current = false;
-        setCommandMode(false);
-        shouldListenRef.current = false;
-      }
-
-      // First speak, then execute action
-      await speak(announcement);
-
-      // Small pause after announcement
-      await new Promise(resolve => setTimeout(resolve, 350));
-
-      openYouTube();
-
-      return;
+    try {
+      recognition.start();
+    } catch (error) {
+      console.warn("Recognition start error:", error);
     }
+  }, [addAssistant, scheduleRestart, send, speak]);
 
-    // =================================
-    // NORMAL CHAT / SEARCH
-    // =================================
+  const enableWake = useCallback(() => {
+    setWake(true);
+    wakeRef.current = true;
 
-    const history = [
-      ...messagesRef.current,
-      {
-        role: "user" as const,
-        content: clean
-      }
-    ].slice(-10);
-
-    busyRef.current = true;
-    setBusy(true);
-
-    commandModeRef.current = false;
     setCommandMode(false);
+    commandModeRef.current = false;
 
-    try {
-      // Search announcement before search
-      if (isSearchRequest(clean)) {
-        const preface = getSearchAnnouncement(clean);
-
-        addAssistant(preface);
-
-        // Wait until voice announcement finishes
-        await speak(preface);
-
-        await new Promise(resolve => setTimeout(resolve, 250));
-      }
-
-      // Call AI API
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          message: clean,
-          history
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.error || "Chat API request fail ho gayi."
-        );
-      }
-
-      const answer = String(
-        data.reply ||
-        "Main abhi iska jawab nahi de pa rahi hoon."
-      );
-
-      addAssistant(answer);
-
-      // Speak final response
-      await speak(answer);
-
-    } catch (error: any) {
-      const message =
-        error?.message || "Kuch technical problem aa gayi.";
-
-      addAssistant(message);
-
-      await speak(message);
-
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-
-      if (wakeEnabledRef.current) {
-        commandModeRef.current = false;
-        setCommandMode(false);
-
-        shouldListenRef.current = true;
-
-        scheduleRestartRef.current(850);
-      }
-    }
-  }, [addAssistant, openYouTube, speak]);
-
-  sendMessageRef.current = send;
-
-  // =====================================
-  // ENABLE WAKE MODE
-  // =====================================
-
-  const enableWake = useCallback(async () => {
-    const SR =
-      window.SpeechRecognition ||
-      window.webkitSpeechRecognition;
-
-    if (!SR) {
-      setVoiceError(
-        "Android Chrome mein is feature ko try kijiye; is browser mein Speech Recognition available nahi hai."
-      );
-      return;
-    }
-
-    try {
-      const stream =
-        await navigator.mediaDevices.getUserMedia({
-          audio: true
-        });
-
-      stream.getTracks().forEach(track => track.stop());
-
-      wakeEnabledRef.current = true;
-      shouldListenRef.current = true;
-
-      commandModeRef.current = false;
-
-      setCommandMode(false);
-      setVoiceError("");
-      setWake(true);
-
-      scheduleRestartRef.current(250);
-
-    } catch {
-      setVoiceError(
-        "Microphone permission nahi mili. Site settings mein microphone allow kijiye."
-      );
-    }
-  }, []);
-
-  // =====================================
-  // DISABLE WAKE MODE
-  // =====================================
+    startRecognition();
+  }, [startRecognition]);
 
   const disableWake = useCallback(() => {
-    wakeEnabledRef.current = false;
-    shouldListenRef.current = false;
-    commandModeRef.current = false;
-
     setWake(false);
+    wakeRef.current = false;
+
     setCommandMode(false);
+    commandModeRef.current = false;
 
     stopRecognition();
   }, [stopRecognition]);
 
-  // =====================================
-  // VISIBILITY HANDLING
-  // =====================================
+  const manualListen = useCallback(() => {
+    if (listeningRef.current) {
+      stopRecognition();
+      return;
+    }
+
+    setCommandMode(true);
+    commandModeRef.current = true;
+
+    startRecognition();
+  }, [startRecognition, stopRecognition]);
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    send();
+  };
+
+  const toggleVoice = () => {
+    const next = !voice;
+
+    setVoice(next);
+    voiceRef.current = next;
+
+    if (!next && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+
+      setSpeaking(false);
+      speakingRef.current = false;
+    }
+  };
 
   useEffect(() => {
-    const onVisibility = () => {
-      if (
-        document.visibilityState === "visible" &&
-        wakeEnabledRef.current &&
-        shouldListenRef.current
-      ) {
-        scheduleRestartRef.current(500);
-
-      } else if (
-        document.visibilityState !== "visible"
-      ) {
-        try {
-          recognitionRef.current?.stop();
-        } catch {}
-      }
-    };
-
-    document.addEventListener(
-      "visibilitychange",
-      onVisibility
-    );
-
     return () => {
-      document.removeEventListener(
-        "visibilitychange",
-        onVisibility
-      );
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
 
       if (restartTimerRef.current) {
         clearTimeout(restartTimerRef.current);
       }
 
-      try {
-        recognitionRef.current?.stop();
-      } catch {}
-
-      try {
-        audioRef.current?.pause();
-      } catch {}
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
     };
   }, []);
 
-  // =====================================
-  // MANUAL MICROPHONE
-  // =====================================
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (
+        document.visibilityState === "visible" &&
+        wakeRef.current &&
+        !busyRef.current &&
+        !speakingRef.current
+      ) {
+        scheduleRestart();
+      }
+    };
 
-  const manualListen = useCallback(async () => {
-    if (wake) {
-      disableWake();
-      return;
-    }
+    document.addEventListener("visibilitychange", handleVisibility);
 
-    if (listening) {
-      stopRecognition();
-      return;
-    }
-
-    await enableWake();
-
-    commandModeRef.current = true;
-    setCommandMode(true);
-
-  }, [
-    wake,
-    listening,
-    disableWake,
-    stopRecognition,
-    enableWake
-  ]);
-
-  // =====================================
-  // UI
-  // =====================================
+    return () => {
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibility
+      );
+    };
+  }, [scheduleRestart]);
 
   return (
-    <main className="shell">
+    <main className="min-h-screen bg-[#05070d] text-white overflow-hidden">
+      <div className="fixed inset-0 pointer-events-none">
+        <div className="absolute top-[-180px] left-1/2 -translate-x-1/2 w-[500px] h-[500px] rounded-full bg-blue-600/10 blur-[130px]" />
+        <div className="absolute bottom-[-180px] right-[-100px] w-[400px] h-[400px] rounded-full bg-purple-600/10 blur-[120px]" />
+      </div>
 
-      <header>
-        <div className="brand">
-          <div className="brandmark">U</div>
+      <div className="relative z-10 max-w-5xl mx-auto px-4 py-5 md:py-8">
 
+        {/* HEADER */}
+
+        <header className="flex items-center justify-between border-b border-white/10 pb-5">
           <div>
-            <b>{AI_NAME}</b>
-            <small>PERSONAL AI ASSISTANT</small>
+            <h1 className="text-2xl md:text-3xl font-black tracking-[0.25em] text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 to-blue-500">
+              ULTRON
+            </h1>
+
+            <p className="text-[10px] tracking-[0.3em] text-gray-500 mt-1">
+              PERSONAL AI SYSTEM
+            </p>
           </div>
-        </div>
 
-        <div className="status">
-          <i />
-          SYSTEM ONLINE
-          <span>•</span>
-          VOICE READY
-        </div>
-      </header>
+          <div className="flex items-center gap-2">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                busy || speaking
+                  ? "bg-yellow-400"
+                  : "bg-green-400"
+              }`}
+            />
 
-      <section className="hero">
-
-        <div
-          className={`core-wrap ${
-            speaking
-              ? "speaking"
-              : listening
-              ? "listening"
-              : ""
-          }`}
-        >
-          <div className="orbit o1" />
-          <div className="orbit o2" />
-
-          <div className="core">
-            <div className="core-inner">U</div>
-          </div>
-        </div>
-
-        <div className="eyebrow">
-          {speaking
-            ? "ULTRON IS SPEAKING"
-            : listening
-            ? commandMode
-              ? "LISTENING FOR COMMAND"
-              : "LISTENING FOR WAKE WORD"
-            : busy
-            ? "PROCESSING REQUEST"
-            : wake
-            ? "WAKE MODE ENABLED"
-            : "AWAITING INPUT"}
-        </div>
-
-        <h1>
-          Your intelligence.
-          <br />
-          <em>Amplified.</em>
-        </h1>
-
-        <p className="sub">
-          Female AI Voice · Memory enabled · Tool-connected
-        </p>
-
-        <div className="controls">
-
-          <button
-            className={`mic ${listening ? "active" : ""}`}
-            onClick={() => void manualListen()}
-          >
-            {listening ? <MicOff /> : <Mic />}
-
-            <span>
-              {wake
-                ? "TURN OFF LISTENING"
-                : "START LISTENING"}
+            <span className="text-xs text-gray-400">
+              {busy
+                ? "PROCESSING"
+                : speaking
+                ? "SPEAKING"
+                : listening
+                ? "LISTENING"
+                : "SYSTEM READY"}
             </span>
-          </button>
+          </div>
+        </header>
 
-          <button
-            className={`wake ${wake ? "on" : ""}`}
-            onClick={() =>
-              wake
-                ? disableWake()
-                : void enableWake()
-            }
+        {/* CORE */}
+
+        <section className="py-10 md:py-14 flex flex-col items-center text-center">
+          <div
+            className={`relative w-40 h-40 md:w-52 md:h-52 rounded-full flex items-center justify-center border border-cyan-400/30 bg-gradient-to-br from-[#071b35] via-[#07101f] to-[#100b28] shadow-[0_0_70px_rgba(0,150,255,0.18)] ${
+              speaking || listening
+                ? "animate-pulse"
+                : ""
+            }`}
           >
-            <Radio size={16} />
+            <div className="absolute inset-3 rounded-full border border-cyan-400/20" />
 
-            {wake
-              ? "WAKE PHRASE ON"
-              : "WAKE PHRASE OFF"}
-          </button>
+            <div className="absolute inset-6 rounded-full border border-blue-400/20" />
 
-          <button
-            className="iconbtn"
-            title="Toggle voice"
-            onClick={() => setVoice(v => !v)}
-          >
-            {voice ? <Volume2 /> : <VolumeX />}
-          </button>
+            <div className="absolute inset-0 rounded-full bg-blue-500/5 blur-xl" />
 
-        </div>
-
-        <p
-          style={{
-            marginTop: 12,
-            color: "#aaa",
-            fontSize: 12
-          }}
-        >
-          Wake phrase: "Hey ULTRON" · "Wake up ULTRON"
-        </p>
-
-        {voiceError && (
-          <p
-            style={{
-              color: "#ff7777",
-              marginTop: 12,
-              maxWidth: 600,
-              overflowWrap: "anywhere"
-            }}
-          >
-            {voiceError}
-          </p>
-        )}
-
-      </section>
-
-      <section className="workspace">
-
-        <div className="chat panel">
-
-          <div className="panelhead">
-            <span>CONVERSATION</span>
-            <span className="live">● LIVE</span>
+            <Brain
+              size={65}
+              strokeWidth={1.2}
+              className="text-cyan-300 drop-shadow-[0_0_15px_rgba(34,211,238,0.8)]"
+            />
           </div>
 
-          <div className="messages">
+          <h2 className="mt-7 text-xl md:text-2xl font-semibold tracking-widest">
+            {speaking
+              ? "ULTRON IS SPEAKING"
+              : listening
+              ? "I AM LISTENING"
+              : busy
+              ? "THINKING..."
+              : "YOUR AI ASSISTANT"}
+          </h2>
 
+          <p className="mt-2 text-sm text-gray-500">
+            {wake
+              ? "Wake mode is active"
+              : "Activate voice mode to talk"}
+          </p>
+
+          {/* CONTROLS */}
+
+          <div className="flex flex-wrap justify-center gap-3 mt-7">
+            <button
+              onClick={wake ? disableWake : enableWake}
+              className={`flex items-center gap-2 px-5 py-3 rounded-xl border transition ${
+                wake
+                  ? "bg-red-500/10 border-red-500/40 text-red-300"
+                  : "bg-cyan-500/10 border-cyan-400/30 text-cyan-300"
+              }`}
+            >
+              <Radio size={18} />
+              {wake ? "Disable Wake Mode" : "Enable Wake Mode"}
+            </button>
+
+            <button
+              onClick={manualListen}
+              className="flex items-center gap-2 px-5 py-3 rounded-xl border border-blue-400/30 bg-blue-500/10 text-blue-300"
+            >
+              {listening ? (
+                <MicOff size={18} />
+              ) : (
+                <Mic size={18} />
+              )}
+
+              {listening ? "Stop Mic" : "Speak"}
+            </button>
+
+            <button
+              onClick={toggleVoice}
+              className="flex items-center gap-2 px-5 py-3 rounded-xl border border-purple-400/30 bg-purple-500/10 text-purple-300"
+            >
+              {voice ? (
+                <Volume2 size={18} />
+              ) : (
+                <VolumeX size={18} />
+              )}
+
+              {voice ? "Voice ON" : "Voice OFF"}
+            </button>
+          </div>
+
+          {voiceError && (
+            <p className="text-xs text-red-400 mt-4 max-w-md">
+              {voiceError}
+            </p>
+          )}
+        </section>
+
+        {/* CHAT */}
+
+        <section className="rounded-2xl border border-white/10 bg-[#0a101c]/90 overflow-hidden shadow-2xl">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+            <div>
+              <h3 className="font-semibold tracking-wider">
+                CONVERSATION
+              </h3>
+
+              <p className="text-[10px] text-gray-500 mt-1">
+                ULTRON AI INTERFACE
+              </p>
+            </div>
+
+            <span className="text-xs text-cyan-400">
+              {messages.length} MESSAGES
+            </span>
+          </div>
+
+          <div className="h-[350px] md:h-[420px] overflow-y-auto p-4 md:p-6 space-y-4">
             {messages.map((message, index) => (
               <div
-                className={`message ${message.role}`}
                 key={index}
+                className={`flex ${
+                  message.role === "user"
+                    ? "justify-end"
+                    : "justify-start"
+                }`}
               >
-                <label>
-                  {message.role === "assistant"
-                    ? AI_NAME
-                    : "YOU"}
-                </label>
+                <div
+                  className={`max-w-[88%] md:max-w-[75%] rounded-2xl px-4 py-3 ${
+                    message.role === "user"
+                      ? "bg-blue-600/20 border border-blue-400/20 text-blue-100 rounded-br-sm"
+                      : "bg-[#111c2b] border border-cyan-400/10 text-gray-200 rounded-bl-sm"
+                  }`}
+                >
+                  <p className="text-[10px] mb-2 tracking-widest text-gray-500">
+                    {message.role === "user"
+                      ? "YOU"
+                      : "ULTRON"}
+                  </p>
 
-                <p>{message.content}</p>
+                  <p className="text-sm leading-7 whitespace-pre-wrap break-words">
+                    {message.content}
+                  </p>
+                </div>
               </div>
             ))}
 
             {busy && (
-              <div className="typing">
-                ULTRON IS THINKING
-                <span>···</span>
+              <div className="flex justify-start">
+                <div className="bg-[#111c2b] border border-cyan-400/10 rounded-xl px-4 py-3">
+                  <p className="text-xs text-cyan-300 animate-pulse">
+                    ULTRON is thinking...
+                  </p>
+                </div>
               </div>
             )}
-
-            <div ref={endRef} />
-
           </div>
 
+          {/* INPUT */}
+
           <form
-            className="composer"
-            onSubmit={event => {
-              event.preventDefault();
-              void send(input);
-            }}
+            onSubmit={handleSubmit}
+            className="p-4 border-t border-white/10 flex gap-2"
           >
             <input
               value={input}
-              onChange={event =>
-                setInput(event.target.value)
-              }
-              placeholder="ULTRON se kuch bhi poochhiye..."
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Message ULTRON..."
+              disabled={busy}
+              className="flex-1 min-w-0 bg-[#050b14] border border-white/10 rounded-xl px-4 py-3 text-sm outline-none focus:border-cyan-400/40 placeholder:text-gray-600"
             />
 
             <button
-              disabled={!input.trim() || busy}
+              type="submit"
+              disabled={busy || !input.trim()}
+              className="px-4 rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 disabled:opacity-40"
             >
-              <Send size={18} />
+              <Send size={19} />
             </button>
           </form>
+        </section>
 
-        </div>
+        {/* CAPABILITIES */}
 
-        <aside className="side">
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
+          <div className="rounded-xl border border-white/10 bg-[#0a101c] p-4">
+            <Youtube className="text-red-400 mb-3" size={22} />
 
-          <div className="panel">
+            <h4 className="text-sm font-semibold">
+              YouTube Control
+            </h4>
 
-            <div className="panelhead">
-              CONNECTED CAPABILITIES
-            </div>
-
-            <div className="cap">
-              <Youtube />
-
-              <div>
-                <b>YouTube Intelligence</b>
-                <small>
-                  Channel stats · comments · ideas
-                </small>
-              </div>
-
-              <i />
-            </div>
-
-            <div className="cap">
-              <TrendingUp />
-
-              <div>
-                <b>Market Snapshot</b>
-                <small>
-                  Quotes · informational analysis
-                </small>
-              </div>
-
-              <i />
-            </div>
-
-            <div className="cap">
-              <Brain />
-
-              <div>
-                <b>Long-term Memory</b>
-                <small>
-                  Personal facts · recall
-                </small>
-              </div>
-
-              <i />
-            </div>
-
+            <p className="text-xs text-gray-500 mt-1">
+              Voice command se YouTube open kijiye.
+            </p>
           </div>
 
-          <div className="panel privacy">
-            <ShieldCheck />
+          <div className="rounded-xl border border-white/10 bg-[#0a101c] p-4">
+            <TrendingUp className="text-green-400 mb-3" size={22} />
 
-            <div>
-              <b>Private by design</b>
+            <h4 className="text-sm font-semibold">
+              Live Information
+            </h4>
 
-              <small>
-                API keys stay server-side.
-                Memory is stored only when configured.
-              </small>
-            </div>
+            <p className="text-xs text-gray-500 mt-1">
+              News, stocks aur online information.
+            </p>
           </div>
 
-        </aside>
+          <div className="rounded-xl border border-white/10 bg-[#0a101c] p-4">
+            <Brain className="text-purple-400 mb-3" size={22} />
 
-      </section>
+            <h4 className="text-sm font-semibold">
+              AI Memory
+            </h4>
 
-      <footer>
-        ULTRON CORE v3.0
-        <span>CONVERSATIONAL VOICE UPDATE</span>
-      </footer>
+            <p className="text-xs text-gray-500 mt-1">
+              Connected memory features.
+            </p>
+          </div>
+        </section>
 
+        {/* PRIVACY */}
+
+        <section className="mt-5 rounded-xl border border-green-400/10 bg-green-400/[0.03] p-4 flex gap-3">
+          <ShieldCheck
+            size={22}
+            className="text-green-400 shrink-0"
+          />
+
+          <div>
+            <h4 className="text-sm font-semibold text-green-300">
+              Privacy & Microphone
+            </h4>
+
+            <p className="text-xs text-gray-500 mt-1 leading-6">
+              Microphone access browser permission ke through kaam
+              karta hai. Wake mode background ya locked screen par
+              hamesha active rehne ki guarantee nahi deta.
+            </p>
+          </div>
+        </section>
+
+        {/* FOOTER */}
+
+        <footer className="text-center py-8 text-[10px] tracking-[0.25em] text-gray-600">
+          ULTRON CORE v3.0
+
+          <span className="block mt-2 text-cyan-500/60">
+            CONVERSATIONAL VOICE UPDATE
+          </span>
+        </footer>
+      </div>
     </main>
   );
 }
