@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
 
 import { recallMemory, rememberFact } from "@/lib/memory";
 import { getChannelSummary, getLatestComments } from "@/lib/youtube";
@@ -61,7 +60,6 @@ async function getLiveNews(query: string, maxResults = 8) {
   return {
     query: search,
     total: Math.min(items.length, limit),
-
     news: items.slice(0, limit).map(item => ({
       title: getTag(item, "title"),
       link: getTag(item, "link"),
@@ -72,90 +70,112 @@ async function getLiveNews(query: string, maxResults = 8) {
 }
 
 // ===================================
-// GEMINI TOOLS
+// GROQ TOOL DECLARATIONS
 // ===================================
 
-const declarations: any[] = [
+const tools = [
   {
-    name: "news_search",
-    description: "Search current news using Google News RSS. Use this whenever the user asks for latest news, today's news, breaking news, India news, world news, technology news or sports news.",
-    parameters: {
-      type: SchemaType.OBJECT,
-      properties: {
-        query: {
-          type: SchemaType.STRING,
-          description: "News search topic, such as India latest news, world news, technology news or sports news."
+    type: "function",
+    function: {
+      name: "news_search",
+      description:
+        "Search current news using Google News RSS. Use for latest, today's, breaking, India, world, technology and sports news.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "News search topic."
+          },
+          maxResults: {
+            type: "number",
+            description: "Number of articles, maximum 15."
+          }
         },
-        maxResults: {
-          type: SchemaType.NUMBER,
-          description: "Number of news articles, maximum 15."
+        required: ["query"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "youtube_channel_stats",
+      description: "Get statistics for the configured YouTube channel.",
+      parameters: {
+        type: "object",
+        properties: {}
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "youtube_latest_comments",
+      description: "Get recent comments on configured YouTube videos.",
+      parameters: {
+        type: "object",
+        properties: {
+          maxResults: { type: "number" }
         }
-      },
-      required: ["query"]
-    }
-  },
-  {
-    name: "youtube_channel_stats",
-    description: "Get statistics for the configured YouTube channel.",
-    parameters: {
-      type: SchemaType.OBJECT,
-      properties: {}
-    }
-  },
-  {
-    name: "youtube_latest_comments",
-    description: "Get recent comments on configured YouTube videos.",
-    parameters: {
-      type: SchemaType.OBJECT,
-      properties: {
-        maxResults: { type: SchemaType.NUMBER }
       }
     }
   },
   {
-    name: "stock_quote",
-    description: "Get an informational stock quote.",
-    parameters: {
-      type: SchemaType.OBJECT,
-      properties: {
-        symbol: { type: SchemaType.STRING }
-      },
-      required: ["symbol"]
-    }
-  },
-  {
-    name: "calendar_list",
-    description: "List upcoming calendar events.",
-    parameters: {
-      type: SchemaType.OBJECT,
-      properties: {
-        days: { type: SchemaType.NUMBER }
+    type: "function",
+    function: {
+      name: "stock_quote",
+      description: "Get an informational stock quote.",
+      parameters: {
+        type: "object",
+        properties: {
+          symbol: { type: "string" }
+        },
+        required: ["symbol"]
       }
     }
   },
   {
-    name: "calendar_create",
-    description: "Create a calendar event when clearly requested.",
-    parameters: {
-      type: SchemaType.OBJECT,
-      properties: {
-        summary: { type: SchemaType.STRING },
-        start: { type: SchemaType.STRING },
-        end: { type: SchemaType.STRING },
-        description: { type: SchemaType.STRING }
-      },
-      required: ["summary", "start", "end"]
+    type: "function",
+    function: {
+      name: "calendar_list",
+      description: "List upcoming calendar events.",
+      parameters: {
+        type: "object",
+        properties: {
+          days: { type: "number" }
+        }
+      }
     }
   },
   {
-    name: "remember_fact",
-    description: "Save a stable fact explicitly requested by the user.",
-    parameters: {
-      type: SchemaType.OBJECT,
-      properties: {
-        fact: { type: SchemaType.STRING }
-      },
-      required: ["fact"]
+    type: "function",
+    function: {
+      name: "calendar_create",
+      description: "Create a calendar event when clearly requested.",
+      parameters: {
+        type: "object",
+        properties: {
+          summary: { type: "string" },
+          start: { type: "string" },
+          end: { type: "string" },
+          description: { type: "string" }
+        },
+        required: ["summary", "start", "end"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "remember_fact",
+      description: "Save a stable fact explicitly requested by the user.",
+      parameters: {
+        type: "object",
+        properties: {
+          fact: { type: "string" }
+        },
+        required: ["fact"]
+      }
     }
   }
 ];
@@ -166,7 +186,6 @@ const declarations: any[] = [
 
 async function runTool(name: string, args: any) {
   switch (name) {
-
     case "news_search":
       return getLiveNews(
         args.query || "India latest news",
@@ -204,16 +223,57 @@ async function runTool(name: string, args: any) {
 }
 
 // ===================================
+// GROQ API REQUEST
+// ===================================
+
+async function groqRequest(messages: any[], apiKey: string) {
+  const response = await fetch(
+    "https://api.groq.com/openai/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: "openai/gpt-oss-20b",
+        messages,
+        tools,
+        tool_choice: "auto",
+        parallel_tool_calls: false,
+        temperature: 0.6,
+        max_completion_tokens: 1500
+      }),
+      signal: AbortSignal.timeout(60000)
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    console.error("GROQ API ERROR:", data);
+
+    const error = data?.error?.message || "Groq API request failed.";
+
+    throw new Error(error);
+  }
+
+  return data;
+}
+
+// ===================================
 // CHAT API
 // ===================================
 
 export async function POST(req: NextRequest) {
   try {
-    const apiKey = process.env.GEMINI_KEY;
+    const apiKey = process.env.GROQ_API_KEY;
 
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_KEY is not configured." },
+        {
+          error: "GROQ_API_KEY is not configured in Vercel."
+        },
         { status: 503 }
       );
     }
@@ -221,6 +281,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
 
     const message = body.message;
+
     const history = Array.isArray(body.history)
       ? body.history
       : [];
@@ -232,69 +293,93 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // ===================================
+    // MEMORY
+    // ===================================
+
     const memories = await recallMemory();
 
-    const genAI = new GoogleGenerativeAI(apiKey);
+    const memoryText =
+      memories
+        .map((x: any) => "- " + x.fact)
+        .join("\n") || "No saved facts yet.";
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-3.8-flash",
+    // ===================================
+    // SYSTEM INSTRUCTIONS
+    // ===================================
 
-      tools: [
-        {
-          functionDeclarations: declarations
-        }
-      ],
-
-      systemInstruction: `
+    const systemPrompt = `
 You are ULTRON, a capable personal AI assistant.
 
 Your wake phrase is Hey Nexora.
 
-You have access to these capabilities:
+You support Hindi, Hinglish and English.
+
+Always reply naturally and clearly.
+
+CAPABILITIES:
 
 1. LIVE NEWS
-Use news_search whenever the user asks about:
+
+Use news_search for:
 - Today's news
 - Latest news
 - Breaking news
 - India news
 - World news
-- Technology and AI news
+- Technology news
+- AI news
 - Sports news
-- Specific current events
+- Current events
 
 Never invent news.
-Use the actual returned articles.
+Use actual returned articles.
 Mention publication dates when available.
 Summarize news clearly.
-If no articles are returned, say that news could not be retrieved.
 
 2. YOUTUBE
+
 Use YouTube tools for channel statistics and comments.
 
 3. STOCKS
+
 Use stock_quote for informational stock information.
 Never give personalized buy or sell instructions.
 
 4. CALENDAR
+
 Use calendar tools for events.
-Ask for clarification if important details are missing.
+Ask for missing important details.
+Only create events when clearly requested.
 
 5. MEMORY
-Only save stable facts explicitly requested by the user.
 
-Relevant long-term memory:
-${memories.map((x: any) => "- " + x.fact).join("\n") || "No saved facts yet."}
+Only save stable facts when the user explicitly asks you to remember them.
 
-Always respond naturally.
-Support Hindi and English.
-Do not claim a tool succeeded unless it returned success.
-      `
-    });
+LONG-TERM MEMORY:
 
-    // Normalize conversation history
+${memoryText}
 
-    const normalizedHistory = history
+IMPORTANT:
+- Never claim an action succeeded unless the tool confirms it.
+- Do not invent information.
+- Answer in the user's language.
+- Keep ordinary answers concise.
+- Be helpful and respectful.
+`;
+
+    // ===================================
+    // CONVERSATION HISTORY
+    // ===================================
+
+    const messages: any[] = [
+      {
+        role: "system",
+        content: systemPrompt
+      }
+    ];
+
+    const safeHistory = history
       .filter(
         (m: any) =>
           m &&
@@ -302,82 +387,112 @@ Do not claim a tool succeeded unless it returned success.
           typeof m.content === "string" &&
           m.content.trim()
       )
-      .map((m: any) => ({
-        role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: m.content }]
-      }));
+      .slice(-12);
 
-    while (
-      normalizedHistory.length > 0 &&
-      normalizedHistory[0].role !== "user"
-    ) {
-      normalizedHistory.shift();
+    for (const item of safeHistory) {
+      messages.push({
+        role: item.role === "assistant" ? "assistant" : "user",
+        content: item.content.slice(0, 6000)
+      });
     }
 
-    const safeHistory = normalizedHistory.slice(-12);
-
-    const chat = model.startChat({
-      history: safeHistory as any
+    messages.push({
+      role: "user",
+      content: message.trim()
     });
 
-    let result = await chat.sendMessage(message);
-    let response = result.response;
+    // ===================================
+    // AI + TOOL EXECUTION LOOP
+    // ===================================
 
-    // Execute function calls
+    let finalReply = "";
 
-    for (let i = 0; i < 4; i++) {
-      const calls = response.functionCalls?.();
+    for (let i = 0; i < 5; i++) {
+      const result = await groqRequest(messages, apiKey);
 
-      if (!calls?.length) break;
+      const assistantMessage =
+        result.choices?.[0]?.message;
 
-      const outputs = [];
+      if (!assistantMessage) {
+        throw new Error("Groq returned an empty response.");
+      }
 
+      messages.push(assistantMessage);
+
+      const calls = assistantMessage.tool_calls || [];
+
+      // No more tools: final answer
+      if (calls.length === 0) {
+        finalReply = assistantMessage.content || "";
+        break;
+      }
+
+      // Execute requested tools
       for (const call of calls) {
-        let value;
+        const name = call.function?.name;
+
+        let args: any = {};
 
         try {
-          value = await runTool(
-            call.name,
-            call.args || {}
+          args = JSON.parse(
+            call.function?.arguments || "{}"
           );
-        } catch (e) {
+        } catch {
+          args = {};
+        }
+
+        let value: any;
+
+        try {
+          value = await runTool(name, args);
+        } catch (error) {
           value = {
             error:
-              e instanceof Error
-                ? e.message
-                : "Tool execution failed"
+              error instanceof Error
+                ? error.message
+                : "Tool execution failed."
           };
         }
 
-        outputs.push({
-          functionResponse: {
-            name: call.name,
-            response: {
-              result: value
-            }
-          }
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: JSON.stringify(value)
         });
       }
+    }
 
-      result = await chat.sendMessage(outputs as any);
-      response = result.response;
+    if (!finalReply) {
+      finalReply =
+        "I completed the available tool steps, but could not generate a final response. Please try again.";
     }
 
     return NextResponse.json({
-      reply: response.text()
+      reply: finalReply
     });
 
-  } catch (e) {
-    console.error("ULTRON ERROR:", e);
+  } catch (error) {
+    console.error("ULTRON GROQ ERROR:", error);
+
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Unexpected server error.";
+
+    const isQuota =
+      message.includes("rate_limit") ||
+      message.includes("429") ||
+      message.toLowerCase().includes("quota");
 
     return NextResponse.json(
       {
-        error:
-          e instanceof Error
-            ? e.message
-            : "Unexpected server error"
+        error: isQuota
+          ? "Groq usage limit reached. Please try again later."
+          : message
       },
-      { status: 500 }
+      {
+        status: isQuota ? 429 : 500
+      }
     );
   }
 }
